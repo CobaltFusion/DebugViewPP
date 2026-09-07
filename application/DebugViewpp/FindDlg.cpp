@@ -47,6 +47,39 @@ void CFindDlg::OnNext(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/) cons
     m_mainFrame.FindNext(Win32::GetDlgItemText(*this, IDC_TEXT));
 }
 
+void CFindDlg::OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
+{
+    KillTimer(kFindDebounceTimerId);
+    auto text = Win32::GetDlgItemText(*this, IDC_TEXT);
+    if (text.empty())
+    {
+        // Clear highlight immediately — no debounce, no beep
+        m_mainFrame.FindNext(L"");
+    }
+    else
+    {
+        SetTimer(kFindDebounceTimerId, kFindDebounceMs, nullptr);
+    }
+}
+
+void CFindDlg::OnTimer(UINT_PTR nIDEvent)
+{
+    if (nIDEvent == kFindDebounceTimerId)
+    {
+        KillTimer(kFindDebounceTimerId);
+        m_mainFrame.FindNext(Win32::GetDlgItemText(*this, IDC_TEXT));
+        // Focus stays in IDC_TEXT (SetHighlightText no longer steals it)
+    }
+}
+
+void CFindDlg::OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
+{
+    KillTimer(kFindDebounceTimerId);
+    SetDlgItemText(IDC_TEXT, L"");
+    m_mainFrame.FindNext(L"");  // clear highlight immediately
+    GetDlgItem(IDC_TEXT).SetFocus();
+}
+
 void CFindDlg::OnPrevious(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/) const
 {
     m_mainFrame.FindPrevious(Win32::GetDlgItemText(*this, IDC_TEXT));
