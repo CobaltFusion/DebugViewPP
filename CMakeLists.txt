@@ -39,6 +39,18 @@ add_library(project_compile_options INTERFACE)
 add_library(msvc_gui_link_options INTERFACE)
 add_library(msvc_console_link_options INTERFACE)
 
+# ATL/MFC include path detection (needed for VS 2026+ where UseOfAtl is not auto-set by CMake)
+if(MSVC)
+    get_filename_component(MSVC_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    get_filename_component(ATL_INCLUDE_DIR "${MSVC_COMPILER_DIR}/../../../atlmfc/include" REALPATH)
+    if(EXISTS "${ATL_INCLUDE_DIR}")
+        message(STATUS "ATL include: ${ATL_INCLUDE_DIR}")
+        target_include_directories(project_definitions INTERFACE "${ATL_INCLUDE_DIR}")
+    else()
+        message(WARNING "ATL include directory not found: ${ATL_INCLUDE_DIR}")
+    endif()
+endif()
+
 target_compile_features(project_compile_features INTERFACE cxx_constexpr cxx_auto_type cxx_final cxx_std_20)
 target_compile_definitions(project_definitions
     INTERFACE

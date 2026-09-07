@@ -6,6 +6,7 @@ add_executable(Debugviewpp
     DebugView++.cpp
     DropTargetSupport.cpp
     FileOptionDlg.cpp
+    FilterBar.cpp
     FilterDlg.cpp
     FilterPage.cpp
     FindDlg.cpp
@@ -43,15 +44,32 @@ target_include_directories(Debugviewpp PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
 )
 
+set(DEBUGVIEWPP_RESTART_FLAG "${CMAKE_BINARY_DIR}/debugviewpp_restart.flag")
+
+# Use add_custom_target (not PRE_BUILD) so MSBuild ALWAYS runs the kill step,
+# even on incremental builds where no source files changed.
+add_custom_target(kill_debugviewpp ALL
+    COMMAND ${CMAKE_COMMAND}
+            -DPROCESS_NAME=Debugviewpp.exe
+            -DFLAG_FILE=${DEBUGVIEWPP_RESTART_FLAG}
+            -P ${CMAKE_SOURCE_DIR}/cmake/kill_process.cmake
+    COMMAND ${CMAKE_COMMAND}
+            -DPROCESS_NAME=Debugviewpp-small.exe
+            -DFLAG_FILE=${DEBUGVIEWPP_RESTART_FLAG}
+            -P ${CMAKE_SOURCE_DIR}/cmake/kill_process.cmake
+    COMMENT "Kill running Debugviewpp*.exe before build"
+)
+add_dependencies(Debugviewpp kill_debugviewpp)
+
 add_custom_command(
   TARGET Debugviewpp
   POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy
-  $<TARGET_FILE:Debugviewpp>
-  ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Debugviewpp-small.exe
-
-  COMMAND ${PROJECT_UTILS_DIRECTORY}/upx.exe
-          ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Debugviewpp-small.exe
+  # Single non-fatal script: copy + UPX (handles locked files gracefully)
+  COMMAND ${CMAKE_COMMAND}
+          -DSOURCE_EXE=$<TARGET_FILE:Debugviewpp>
+          -DTARGET_SMALL=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Debugviewpp-small.exe
+          -DUPX_EXECUTABLE=${PROJECT_UTILS_DIRECTORY}/upx.exe
+          -P ${CMAKE_SOURCE_DIR}/cmake/postbuild.cmake
 )
 
 install(FILES $<TARGET_FILE_DIR:Debugviewpp>/Debugviewpp-small.exe DESTINATION bin)

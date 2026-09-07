@@ -1,6 +1,6 @@
 
 execute_process(
-  COMMAND cmd /C UpdateBuildNr.cmd version.h version.wxi
+  COMMAND cmd /C ".\\UpdateBuildNr.cmd version.h version.wxi"
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/Application/DebugviewPP/" 
   COMMAND_ERROR_IS_FATAL ANY
 )
