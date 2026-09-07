@@ -33,6 +33,7 @@ using ATL::CString;
 #include "DebugViewppLib/FileWriter.h"
 #include "CLogViewTabItem2.h"
 #include "FindDlg.h"
+#include "FilterBar.h"
 #include "RunDlg.h"
 #include "LogView.h"
 
@@ -98,6 +99,8 @@ public:
     void CapturePipe(HANDLE hPipe);
     void FindNext(const std::wstring& text);
     void FindPrevious(const std::wstring& text);
+    void OnQuickFilterChanged();
+    void SyncFilterBarFromCurrentView();
     void OnDropped(std::wstring uri);
 
     // Return the command which should be used to show the window, it is
@@ -204,6 +207,8 @@ private:
     void UpdateLogSources(const std::vector<SourceInfo>& sources);
     void AddLogSource(const SourceInfo& info);
     void CloseView(int i);
+    void AddPlusTab();
+    LRESULT OnSelChanging(NMHDR* pnmh);
 
     void WriteDriverFromResource();
     void RemoveDriver();
@@ -215,6 +220,7 @@ private:
     std::unique_ptr<FileWriter> m_logWriter;
     int m_filterNr = 1;
     CFindDlg m_findDlg;
+    CFilterBar m_filterBar;
     Win32::HFont m_hFont;
     bool m_linkViews = false;
     bool m_hide = false;
@@ -233,6 +239,7 @@ private:
     KernelReader* m_pKernelReader = nullptr;
     bool m_verboseKernelMessage = false;
     bool m_passthroughMode = false;
+    bool m_plusTabAdded = false;
     DbgviewReader* m_pDbgviewReader = nullptr;
     std::vector<SourceInfo> m_sourceInfos;
     std::unique_ptr<GuiExecutorClient> m_GuiExecutorClient;

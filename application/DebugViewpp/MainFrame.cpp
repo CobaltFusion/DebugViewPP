@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include "version.h"
 #include <optional>
 #include <iostream>
 #include <format>
@@ -149,6 +150,7 @@ BEGIN_MSG_MAP2(CMainFrame)
     COMMAND_ID_HANDLER_EX(ID_OPTIONS_HIDE, OnHide)
     COMMAND_ID_HANDLER_EX(ID_APP_ABOUT, OnAppAbout)
     NOTIFY_CODE_HANDLER_EX(CTCN_BEGINITEMDRAG, OnBeginTabDrag)
+    NOTIFY_CODE_HANDLER_EX(CTCN_SELCHANGING, OnSelChanging)
     NOTIFY_CODE_HANDLER_EX(CTCN_SELCHANGE, OnChangeTab)
     NOTIFY_CODE_HANDLER_EX(CTCN_CLOSE, OnCloseTab)
     NOTIFY_CODE_HANDLER_EX(CTCN_DELETEITEM, OnDeleteTab)
@@ -182,6 +184,7 @@ LOGFONT& GetDefaultLogFont()
 
 CMainFrame::CMainFrame() :
     m_findDlg(*this),
+    m_filterBar(*this),
     m_tryGlobal(IsWindowsVistaOrGreater() && HasGlobalDBWinReaderRights()),
     m_logFileName(L"DebugView++.dblog"),
     m_txtFileName(L"Messages.dblog"),
@@ -247,7 +250,10 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     UIAddToolBar(hWndToolBar);
 
     m_findDlg.Create(rebar);
-    AddSimpleReBarBand(m_findDlg, L"Find: ", 0, 10000);
+    AddSimpleReBarBand(m_findDlg, L"Find: ", 0, 320);  // 145 DLUs → ~320 px at 96 DPI
+
+    m_filterBar.Create(rebar);
+    AddSimpleReBarBand(m_filterBar, L"Filter: ", 0, 820);  // 395 DLUs → ~820 px at 96 DPI
     SizeSimpleReBarBands();
 
     rebar.LockBands(true);
@@ -260,7 +266,7 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
 
     CreateTabWindow(*this, rcDefault, CTCS_CLOSEBUTTON | CTCS_DRAGREARRANGE);
     AddFilterView(L"View");
-    HideTabControl();
+    // Tab control always visible — do NOT call HideTabControl()
 
     SetLogFont();
     LoadSettings();
@@ -735,6 +741,11 @@ bool CMainFrame::LoadSettings()
     SetAlwaysOnTop(Win32::RegGetDWORDValue(reg, L"AlwaysOnTop", 0) != 0);
 
     m_applicationName = Win32::RegGetStringValue(reg, L"ApplicationName", L"DebugView++");
+    {
+        // Append build version from version.h — updated at each cmake configure
+        std::string v = VERSION_STR;
+        m_applicationName += L" v" + std::wstring(v.begin(), v.end());
+    }
     SetTitle();
 
     m_hide = Win32::RegGetDWORDValue(reg, L"Hide", 0) != 0;
@@ -776,6 +787,9 @@ bool CMainFrame::LoadSettings()
         GetTabCtrl().UpdateLayout();
         GetTabCtrl().Invalidate();
     }
+
+    // Sync FilterBar after tab restoration (SetCurSel may not fire CTCN_SELCHANGE)
+    SyncFilterBarFromCurrentView();
 
     CRegKey regColors;
     if (regColors.Open(reg, L"Colors") == ERROR_SUCCESS)
@@ -844,6 +858,13 @@ void CMainFrame::SaveSettings()
 
 void CMainFrame::FindNext(const std::wstring& text)
 {
+    if (text.empty())
+    {
+        // Empty text: clear highlight silently (no beep)
+        if (GetViewCount() > 0)
+            GetView().SetHighlightText(L"");
+        return;
+    }
     if (!GetView().FindNext(text))
     {
         MessageBeep(MB_ICONASTERISK);
@@ -855,6 +876,26 @@ void CMainFrame::FindPrevious(const std::wstring& text)
     if (!GetView().FindPrevious(text))
     {
         MessageBeep(MB_ICONASTERISK);
+    }
+}
+
+void CMainFrame::OnQuickFilterChanged()
+{
+    if (GetViewCount() > 0)
+        GetView().SetQuickFilter(m_filterBar.GetState());
+}
+
+void CMainFrame::SyncFilterBarFromCurrentView()
+{
+    if (GetViewCount() > 0)
+    {
+        m_filterBar.Enable(true);
+        m_filterBar.SetState(GetView().GetQuickFilter());
+    }
+    else
+    {
+        m_filterBar.SetState(QuickFilterState{});
+        m_filterBar.Enable(false);
     }
 }
 
@@ -887,12 +928,16 @@ void CMainFrame::AddFilterView(std::shared_ptr<CLogView> logview)
     pTabItem->SetText(logview->GetName().c_str());
     pTabItem->SetView(logview);
 
-    int newIndex = GetTabCtrl().GetItemCount();
+    // Insert before the "+" sentinel (or at end if not yet added)
+    int newIndex = GetViewCount();
 
     // notice: InsertItem takes ownership of the raw pointer, DeleteItem calls delete
     GetTabCtrl().InsertItem(newIndex, pTabItem.release());
     GetTabCtrl().SetCurSel(newIndex);
     ShowTabControl();
+
+    if (!m_plusTabAdded)
+        AddPlusTab();
 }
 
 LRESULT CMainFrame::OnBeginTabDrag(NMHDR* pnmh)
@@ -912,6 +957,9 @@ LRESULT CMainFrame::OnChangeTab(NMHDR* pnmh)
     {
         SetModifiedMark(nmhdr.iItem2, false);
     }
+
+    // Sync FilterBar BEFORE the m_linkViews early return so it always updates
+    SyncFilterBarFromCurrentView();
 
     if (!m_linkViews || nmhdr.iItem1 == nmhdr.iItem2 || nmhdr.iItem1 < 0 || nmhdr.iItem1 >= GetViewCount() || nmhdr.iItem2 < 0 ||
         nmhdr.iItem2 >= GetViewCount())
@@ -941,6 +989,7 @@ LRESULT CMainFrame::OnCloseTab(NMHDR* pnmh)
 {
     auto& nmhdr = *reinterpret_cast<NMCTCITEM*>(pnmh);
     CloseView(nmhdr.iItem);
+    SyncFilterBarFromCurrentView();
     return 0;
 }
 
@@ -1740,11 +1789,32 @@ void CMainFrame::CloseView(int i)
         // DeleteItem actually calls delete on the contained item
         GetTabCtrl().DeleteItem(i, false);
         GetTabCtrl().SetCurSel(i == views - 1 ? i - 1 : i);
-        if (GetViewCount() == 1)
-        {
-            HideTabControl();
-        }
+        // Tab control always visible even with a single view — do not hide
     }
+}
+
+void CMainFrame::AddPlusTab()
+{
+    // Insert a permanent "+" sentinel at the end of the tab strip.
+    // This item has no associated CLogView — do NOT call GetView() on it.
+    auto pPlusItem = std::make_unique<SelectedTabItem>();
+    pPlusItem->Create(*this);
+    pPlusItem->SetText(L"+");
+    pPlusItem->SetCanClose(false);
+    GetTabCtrl().InsertItem(GetTabCtrl().GetItemCount(), pPlusItem.release());
+    m_plusTabAdded = true;
+}
+
+LRESULT CMainFrame::OnSelChanging(NMHDR* pnmh)
+{
+    auto& nmhdr = *reinterpret_cast<NMCTC2ITEMS*>(pnmh);
+    if (m_plusTabAdded && nmhdr.iItem2 == GetViewCount())
+    {
+        // User clicked "+" — cancel selection and open a new view
+        PostMessage(WM_COMMAND, MAKEWPARAM(ID_FILE_NEWVIEW, 0), 0);
+        return TRUE;  // returning TRUE cancels the selection change
+    }
+    return FALSE;
 }
 
 void CMainFrame::OnViewFind(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
@@ -1786,7 +1856,8 @@ void CMainFrame::OnAppAbout(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*
 
 int CMainFrame::GetViewCount() const
 {
-    return m_TabCtrl.GetItemCount();
+    // Exclude the permanent "+" sentinel tab from the real view count
+    return m_TabCtrl.GetItemCount() - (m_plusTabAdded ? 1 : 0);
 }
 
 CLogView& CMainFrame::GetView(int i)

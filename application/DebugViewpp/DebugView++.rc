@@ -109,7 +109,7 @@ BEGIN
     BEGIN
         MENUITEM "&Clear Log\tCtrl+Shift+X",    ID_LOG_CLEAR
         MENUITEM "Crop Log to &Selection",      ID_LOG_CROP
-        MENUITEM "&Pause\tPause",               ID_LOG_PAUSE
+        MENUITEM "&Pause\tPause / Ctrl+P",       ID_LOG_PAUSE
         MENUITEM "Capture &Global Win32",       ID_LOG_GLOBAL
         MENUITEM "Capture &Kernel Messages",    ID_LOG_KERNEL
         MENUITEM "&Verbose Kernel Messages",    ID_LOG_KERNEL_VERBOSE
@@ -120,7 +120,7 @@ BEGIN
     END
     POPUP "&View"
     BEGIN
-        MENUITEM "Clear View",          ID_VIEW_CLEAR
+        MENUITEM "Clear View\tCtrl+L",  ID_VIEW_CLEAR
         MENUITEM "Reset View",                  ID_VIEW_RESET
         MENUITEM "Reset View to this line",     ID_VIEW_RESET_TO_LINE
         MENUITEM "Select &All\tCtrl+A",         ID_VIEW_SELECTALL
@@ -162,8 +162,8 @@ BEGIN
         MENUITEM "&Copy View",                  ID_VIEW_DUPLICATE
         MENUITEM SEPARATOR
         MENUITEM "Filters...\tF5",              ID_VIEW_FILTER
-        MENUITEM "Clear View",                  ID_VIEW_CLEAR
-        MENUITEM "Close",                       ID_VIEW_CLOSE
+        MENUITEM "Clear View\tCtrl+L",          ID_VIEW_CLEAR
+        MENUITEM "Close\tCtrl+W",               ID_VIEW_CLOSE
     END
 END
 
@@ -173,7 +173,7 @@ BEGIN
     BEGIN
         MENUITEM "Reset View",                  ID_VIEW_RESET
         MENUITEM "Reset View to this line",     ID_VIEW_RESET_TO_LINE
-        MENUITEM "Clear View",                  ID_VIEW_CLEAR
+        MENUITEM "Clear View\tCtrl+L",          ID_VIEW_CLEAR
         MENUITEM SEPARATOR
         MENUITEM "Exclude line(s)",             ID_VIEW_EXCLUDE_LINES
         MENUITEM SEPARATOR
@@ -199,7 +199,7 @@ BEGIN
         MENUITEM "Track",                       ID_VIEW_PROCESS_TRACK
         MENUITEM "Once",                        ID_VIEW_PROCESS_ONCE
         MENUITEM SEPARATOR
-        MENUITEM "Clear View",                  ID_VIEW_CLEAR
+        MENUITEM "Clear View\tCtrl+L",          ID_VIEW_CLEAR
         MENUITEM "Select &All\tCtrl+A",         ID_VIEW_SELECTALL
         MENUITEM "&Copy\tCtrl+C",               ID_VIEW_COPY
         MENUITEM "Copy &Messages\tCtrl+Shift+C",ID_VIEW_COPY_MESSAGES
@@ -309,13 +309,27 @@ BEGIN
     PUSHBUTTON      "Cancel",IDCANCEL,247,137,50,14
 END
 
-IDD_FIND DIALOGEX 0, 0, 145, 12
+IDD_FIND DIALOGEX 0, 0, 157, 12
 STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD | WS_SYSMENU
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    EDITTEXT        IDC_TEXT,0,0,68,12,ES_AUTOHSCROLL
-    DEFPUSHBUTTON   "&Next",IDC_NEXT,70,0,35,12
-    PUSHBUTTON      "&Previous",IDC_PREVIOUS,108,0,35,12
+    EDITTEXT        IDC_TEXT,0,0,60,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "X",IDC_FIND_CLEAR,62,0,12,12
+    DEFPUSHBUTTON   "&Next",IDC_NEXT,76,0,35,12
+    PUSHBUTTON      "&Previous",IDC_PREVIOUS,113,0,42,12
+END
+
+IDD_FILTERBAR DIALOGEX 0, 0, 395, 12
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD | WS_SYSMENU
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    EDITTEXT        IDC_QUICKFILTER_TEXT,0,0,104,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "X",IDC_QUICKFILTER_CLEAR,106,0,14,12
+    AUTOCHECKBOX    "Excl",IDC_QUICKFILTER_EXCL,124,1,30,10
+    AUTOCHECKBOX    "Highlight",IDC_QUICKFILTER_HIGHLIGHT,157,1,46,10
+    AUTOCHECKBOX    "Token",IDC_QUICKFILTER_TOKEN,206,1,34,10
+    AUTOCHECKBOX    "Track",IDC_QUICKFILTER_TRACK,243,1,34,10
+    AUTOCHECKBOX    "Stop",IDC_QUICKFILTER_STOP,280,1,30,10
 END
 
 IDD_RUN DIALOGEX 0, 0, 306, 68
@@ -562,6 +576,12 @@ BEGIN
     "E",            ID_VIEW_FILTER_EXCLUDE, VIRTKEY, CONTROL, NOINVERT
     "K",            ID_VIEW_FILTER_TOKEN,   VIRTKEY, CONTROL, NOINVERT
     VK_DELETE,      ID_VIEW_FILTER_EXCLUDE, VIRTKEY, CONTROL, NOINVERT
+    "A",            ID_VIEW_SELECTALL,      VIRTKEY, CONTROL, NOINVERT
+    "C",            ID_VIEW_COPY_MESSAGES,  VIRTKEY, SHIFT, CONTROL, NOINVERT
+    "C",            ID_VIEW_COPY,           VIRTKEY, CONTROL, NOINVERT
+    "W",            ID_VIEW_CLOSE,          VIRTKEY, CONTROL, NOINVERT
+    "L",            ID_VIEW_CLEAR,          VIRTKEY, CONTROL, NOINVERT
+    "P",            ID_LOG_PAUSE,           VIRTKEY, CONTROL, NOINVERT
 END
 
 
