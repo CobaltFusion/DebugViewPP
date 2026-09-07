@@ -1,0 +1,104 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Build
+
+La branche active est `develop` (v1.20). Build via CMake :
+
+```
+# Génère la solution VS 2026 (une seule fois)
+cmake -DCMAKE_INSTALL_PREFIX=install "-DCMAKE_GENERATOR_INSTANCE=C:\Program Files\Microsoft Visual Studio\18\Enterprise" -G "Visual Studio 18 2026" -A x64 -B vs2026 .
+
+# Build (toutes les fois suivantes)
+cmake --build vs2026 --config Release --parallel
+```
+
+Le pre-build tue automatiquement `Debugviewpp.exe` si en cours et le redémarre en post-build. L'exécutable principal est produit dans `bin/Release/Debugviewpp.exe`.
+
+**Ancienne branche `master`** (v1.8) utilisait `DebugView++.sln` avec MSBuild direct — plus la branche courante.
+
+## Run tests
+
+```
+bin\Release\DebugviewppTest.exe
+bin\Release\CobaltFusionTest.exe
+```
+
+## Code formatting
+
+Formatting is enforced with the bundled `clang-format.exe` and `_clang-format` config file.
+
+```python
+python apply-clang-format.py
+```
+
+Key style rules: 4-space indent (no tabs), column limit disabled, Allman-style brace wrapping (braces on their own line for classes/functions/control flow), pointer alignment left (`T*`), `SortIncludes: false`.
+
+ATL/WTL message map macros (`BEGIN_MSG_MAP`, `BEGIN_UPDATE_UI_MAP`, etc.) are declared as `MacroBlockBegin/End` in the config to prevent clang-format from reformatting them.
+
+## Architecture
+
+The codebase is split into layered static libraries with a strict dependency order:
+
+```
+DebugView++ (WTL/ATL GUI)
+DebugViewConsole (command-line)
+    └── DebugView++Lib  (core logic, no UI)
+            ├── CobaltFusion  (C++11 utilities, no Win32)
+            ├── Win32Lib      (Win32-specific utilities)
+            └── IndexedStorageLib  (compressed string storage)
+```
+
+### CobaltFusion (`include/CobaltFusion/`)
+
+Platform-agnostic C++11/14 utilities. Key types:
+- **Executor / TimedExecutor / ActiveExecutor** — active-object pattern (Sean Parent's "Concurrency" design): a thread-safe task queue executed on a dedicated thread. Used throughout to marshal work between threads without explicit locking.
+- **ExecutorClient / ActiveExecutorClient** — RAII wrappers that post tasks to an Executor and manage lifetime.
+- **CircularBuffer** — fixed-size ring buffer used for the in-memory log buffer.
+- **SynchronizedQueue** — thread-safe queue backing the Executor.
+- **Throttle** — rate-limits signal emissions (used to cap UI update callbacks).
+
+### Win32Lib (`include/Win32/`, `Win32Lib/`)
+
+Win32 wrappers: process management, registry, sockets, HANDLE RAII.
+
+### IndexedStorageLib
+
+Two indexed string storage strategies backed by Google Snappy compression (typically −50% RAM): `VectorStorage` and `SnappyStorage`.
+
+### DebugView++Lib (`include/DebugView++Lib/`, `DebugView++Lib/`)
+
+Core domain logic. Central classes:
+
+**LogSource** (`LogSource.h`) — abstract base for every input source. Subclasses implement:
+- `GetHandle()` — returns a Win32 HANDLE to wait on (or `INVALID_HANDLE_VALUE` for polled sources).
+- `Notify()` — called when the handle is signaled; appends `Line`s to the shared `ILineBuffer`.
+- `PreProcess(Line&)` — optional post-processing before a line reaches the view (e.g. resolving PID → process name).
+
+Concrete sources: `DBWinReader` (Win32 OutputDebugString), `FileReader` / `AnyFileReader` / `BinaryFileReader` (file tailing), `PipeReader`, `SocketReader` (UDP), `DbgviewReader` (Sysinternals agent), `ProcessReader`.
+
+**LogSources** (`LogSources.h`) — owns all active `LogSource` instances and runs a dedicated listening thread (`m_listenThread` via `ActiveExecutorClient`). Thread-safe add/remove uses two mutex-protected staging vectors (`m_sourcesScheduleToAdd`, `m_sourcesScheduledToRemove`) committed on each `Listen()` iteration. Emits a throttled `UpdateSignal` (boost::signals2) so the UI polls `GetLines()`.
+
+**Line / LineBuffer / VectorLineBuffer** — the data model for a single captured log line and the buffer that flows from `LogSource` producers to `LogSources` consumers.
+
+**Filter / LogFilter** — filter types (include, exclude, highlight, token, track, stop, once, beep) with regex support. Filters are per-view, not per-source.
+
+### DebugView++ (`DebugView++/`)
+
+WTL/ATL GUI. All UI code lives here.
+
+- **MainFrame** (`MainFrame.cpp`, 49 KB) — main window, menus, tab management, log source orchestration, settings persistence.
+- **LogView** (`LogView.cpp`, 60 KB) — virtual list control displaying log lines with per-view filtering, highlighting, bookmarks, autoscroll, and search-as-you-type.
+- **CLogViewTabItem2** — tab container wrapping a `LogView` with its filter set.
+- **FilterDlg / FilterPage** — filter editing UI.
+
+**Nouvelle structure `develop` :** tous les projets source sont dans `application/` (ex: `application/DebugViewpp/`, `application/DebugViewppLib/`, `application/include/`). Les en-têtes publics sont dans `application/include/`.
+
+### Namespaces
+
+All library code lives in `namespace fusion::debugviewpp`. CobaltFusion utilities are in `namespace fusion`.
+
+### Threading model
+
+The `LogSources` listening loop runs on `m_listenThread` (an `ActiveExecutorClient`). The GUI runs on the UI thread via a `GuiExecutor`. Cross-thread communication goes through `IExecutor::Call` / `CallAsync` — never through raw shared state outside the Executor abstraction.
