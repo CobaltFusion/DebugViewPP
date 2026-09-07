@@ -793,8 +793,34 @@ void InsertHighlight(std::vector<Highlight>& highlights, std::wstring_view text,
 std::vector<Highlight> CLogView::GetHighlights(std::wstring_view text) const
 {
     std::vector<Highlight> highlights;
-
     int highlightId = 1;
+
+    // Quick Token filter: highest priority, uses cached wregex (no recompilation)
+    bool hasQuickToken = false;
+    for (auto& f : m_quickFilters)
+    {
+        if (f.enable && f.filterType == FilterType::Token)
+        {
+            hasQuickToken = true;
+            break;
+        }
+    }
+    if (hasQuickToken && !m_quickFilterState.text.empty())
+    {
+        const wchar_t* testEnd = text.data() + text.size();
+        std::wcregex_iterator begin(text.data(), testEnd, m_quickWideRegex);
+        std::wcregex_iterator end;
+        int id = ++highlightId;
+        COLORREF bg = RGB(173, 216, 230);
+        COLORREF fg = RGB(0, 0, 0);
+        for (auto tok = begin; tok != end; ++tok)
+        {
+            int beginIndex = ExpandedTabOffset(text, static_cast<int>(tok->position(0)));
+            int endIndex = ExpandedTabOffset(text, static_cast<int>(tok->position(0) + tok->length(0)));
+            InsertHighlight(highlights, Highlight(id, beginIndex, endIndex, TextColor(bg, fg)));
+        }
+    }
+
     for (auto& filter : m_filter.messageFilters)
     {
         if (!filter.enable || filter.filterType != FilterType::Token)
@@ -1771,7 +1797,7 @@ void CLogView::SetHighlightText(std::wstring_view text)
     {
         m_highlightText = text;
         Invalidate(0);
-        SetFocus();
+        // Do NOT steal focus here — the caller decides whether to focus the list view
     }
 }
 
@@ -1935,6 +1961,16 @@ void CLogView::LoadSettings(CRegKey& reg)
         LoadFilterSettings(m_filter.processFilters, regFilters);
     }
 
+    // Restore quick filter state (load before ApplyFilters so it takes effect)
+    m_quickFilterState.text = Win32::RegGetStringValue(reg, L"QuickFilterText", L"");
+    DWORD qfFlags = Win32::RegGetDWORDValue(reg, L"QuickFilterFlags", 0);
+    m_quickFilterState.exclude   = (qfFlags & (1u << 0)) != 0;
+    m_quickFilterState.highlight = (qfFlags & (1u << 1)) != 0;
+    m_quickFilterState.token     = (qfFlags & (1u << 2)) != 0;
+    m_quickFilterState.track     = (qfFlags & (1u << 3)) != 0;
+    m_quickFilterState.stop      = (qfFlags & (1u << 4)) != 0;
+    RebuildQuickFilters(); // ignore error — visual indicator set by FilterBar after SyncFilterBarFromCurrentView
+
     ApplyFilters();
     UpdateColumns();
 }
@@ -1965,6 +2001,16 @@ void CLogView::SaveSettings(CRegKey& reg)
     {
         SaveFilterSettings(m_filter.processFilters, regFilters);
     }
+
+    // Quick filter state — write wide string directly, no Str() roundtrip
+    reg.SetStringValue(L"QuickFilterText", m_quickFilterState.text.c_str());
+    DWORD qfFlags = 0;
+    if (m_quickFilterState.exclude)   qfFlags |= (1u << 0);
+    if (m_quickFilterState.highlight) qfFlags |= (1u << 1);
+    if (m_quickFilterState.token)     qfFlags |= (1u << 2);
+    if (m_quickFilterState.track)     qfFlags |= (1u << 3);
+    if (m_quickFilterState.stop)      qfFlags |= (1u << 4);
+    reg.SetDWORDValue(L"QuickFilterFlags", qfFlags);
 }
 
 void CLogView::SaveSelection(const std::wstring& fileName) const
@@ -2043,16 +2089,17 @@ void CLogView::ResetFilters()
     for (auto& filter : m_filter.messageFilters)
     {
         if (filter.filterType == FilterType::Once)
-        {
             filter.matched = false;
-        }
     }
     for (auto& filter : m_filter.processFilters)
     {
         if (filter.filterType == FilterType::Once)
-        {
             filter.matched = false;
-        }
+    }
+    for (auto& filter : m_quickFilters)
+    {
+        if (filter.filterType == FilterType::Once)
+            filter.matched = false;
     }
     m_matchColors.clear();
 }
@@ -2125,6 +2172,17 @@ std::vector<Filter> MoveHighlighFiltersToFront(std::vector<Filter> filters)
 
 TextColor CLogView::GetTextColor(const Message& msg) const
 {
+    // Priority 1: Quick Highlight (highest priority)
+    for (auto& filter : m_quickFilters)
+    {
+        if (filter.enable && filter.filterType == FilterType::Highlight &&
+            std::regex_search(msg.text, filter.re))
+        {
+            return TextColor(filter.bgColor, filter.fgColor);
+        }
+    }
+
+    // Priority 2: Dialog message Highlight
     auto messageFilters = MoveHighlighFiltersToFront(m_filter.messageFilters);
     for (auto& filter : messageFilters)
     {
@@ -2146,6 +2204,7 @@ TextColor CLogView::GetTextColor(const Message& msg) const
         }
     }
 
+    // Priority 3: Dialog process Highlight
     auto processFilters = MoveHighlighFiltersToFront(m_filter.processFilters);
     for (auto& filter : processFilters)
     {
@@ -2155,6 +2214,7 @@ TextColor CLogView::GetTextColor(const Message& msg) const
         }
     }
 
+    // Priority 4: Process color / Default
     return TextColor(m_processColors ? msg.color : Colors::BackGround, Colors::Text);
 }
 
@@ -2173,14 +2233,199 @@ bool CLogView::IsBeepMessage(const Message& msg) const
 bool CLogView::IsIncluded(const Message& msg)
 {
     using debugviewpp::IsIncluded;
-    return IsIncluded(m_filter.processFilters, msg.processName, m_matchColors) && IsIncluded(m_filter.messageFilters, msg.text, m_matchColors);
+
+    // Pass 1: dialog filters (unchanged)
+    if (!IsIncluded(m_filter.processFilters, msg.processName, m_matchColors) ||
+        !IsIncluded(m_filter.messageFilters, msg.text, m_matchColors))
+        return false;
+
+    // Pass 2: quick filter AND semantics (visibility filter only)
+    if (!m_quickFilters.empty())
+    {
+        MatchColors ignored;
+        for (auto& f : m_quickFilters)
+        {
+            if (!f.enable)
+                continue;
+            if (f.filterType != FilterType::Include && f.filterType != FilterType::Exclude)
+                continue;
+            bool matched = std::regex_search(msg.text, f.re);
+            if (f.filterType == FilterType::Exclude && matched)
+                return false;
+            if (f.filterType == FilterType::Include && !matched)
+                return false;
+        }
+    }
+    return true;
 }
 
 bool CLogView::MatchFilterType(FilterType::type type, const Message& msg) const
 {
     using debugviewpp::MatchFilterType;
-    return MatchFilterType(m_filter.messageFilters, type, msg.text) ||
-           MatchFilterType(m_filter.processFilters, type, msg.processName);
+    if (MatchFilterType(m_filter.messageFilters, type, msg.text) ||
+        MatchFilterType(m_filter.processFilters, type, msg.processName))
+        return true;
+    // Also check quick filters for Track/Stop
+    return MatchFilterType(m_quickFilters, type, msg.text);
+}
+
+// Converts "mot1 AND mot2 AND mot3" → "(?=.*mot1)(?=.*mot2)(?=.*mot3)"
+// Leaves plain text or existing regex patterns unchanged.
+static std::string ConvertAndSyntax(const std::string& text)
+{
+    // Split on " AND " (case-insensitive for the keyword)
+    std::string upper = text;
+    std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
+
+    const std::string sep = " AND ";
+    std::vector<std::string> terms;
+    size_t pos = 0;
+    size_t upperPos = 0;
+    while (true)
+    {
+        size_t found = upper.find(sep, upperPos);
+        if (found == std::string::npos)
+        {
+            terms.push_back(text.substr(pos));
+            break;
+        }
+        terms.push_back(text.substr(pos, found - pos));
+        pos = found + sep.size();
+        upperPos = found + sep.size();
+    }
+
+    if (terms.size() <= 1)
+        return text; // no AND — pass through
+
+    std::string result;
+    for (auto& term : terms)
+    {
+        if (!term.empty())
+            result += "(?=.*" + term + ")";
+    }
+    return result;
+}
+
+// Same logic for wstring
+static std::wstring ConvertAndSyntaxW(const std::wstring& text)
+{
+    std::wstring upper = text;
+    std::transform(upper.begin(), upper.end(), upper.begin(), ::towupper);
+
+    const std::wstring sep = L" AND ";
+    std::vector<std::wstring> terms;
+    size_t pos = 0;
+    size_t upperPos = 0;
+    while (true)
+    {
+        size_t found = upper.find(sep, upperPos);
+        if (found == std::wstring::npos)
+        {
+            terms.push_back(text.substr(pos));
+            break;
+        }
+        terms.push_back(text.substr(pos, found - pos));
+        pos = found + sep.size();
+        upperPos = found + sep.size();
+    }
+
+    if (terms.size() <= 1)
+        return text;
+
+    std::wstring result;
+    for (auto& term : terms)
+    {
+        if (!term.empty())
+            result += L"(?=.*" + term + L")";
+    }
+    return result;
+}
+
+bool CLogView::RebuildQuickFilters()
+{
+    if (m_quickFilterState.IsEmpty())
+    {
+        m_quickFilters.clear();
+        m_quickWideRegex = std::wregex{};
+        return true;
+    }
+
+    std::string narrowText(m_quickFilterState.text.begin(), m_quickFilterState.text.end());
+    narrowText = ConvertAndSyntax(narrowText);
+
+    try
+    {
+        // Test compile — throws std::regex_error if invalid (case-insensitive)
+        std::regex testRe(narrowText, std::regex::ECMAScript | std::regex::icase);
+        std::wstring wideText = ConvertAndSyntaxW(m_quickFilterState.text);
+        std::wregex testWre(wideText, std::regex::ECMAScript | std::regex::icase);
+
+        // Transactional: build all new filters before replacing
+        std::vector<Filter> newFilters;
+
+        // Visibility filter (always when text is non-empty) — case-insensitive
+        FilterType::type visType = m_quickFilterState.exclude ? FilterType::Exclude : FilterType::Include;
+        newFilters.emplace_back(narrowText, MatchType::Regex, visType,
+            RGB(255, 255, 255), RGB(0, 0, 0));
+
+        if (m_quickFilterState.highlight)
+            // Light green — distinct from Find (yellow) and from Token (light blue)
+            newFilters.emplace_back(narrowText, MatchType::Regex, FilterType::Highlight,
+                RGB(144, 238, 144), RGB(0, 0, 0));
+
+        if (m_quickFilterState.token)
+            newFilters.emplace_back(narrowText, MatchType::Regex, FilterType::Token,
+                RGB(173, 216, 230), RGB(0, 0, 0));
+
+        if (m_quickFilterState.track)
+            newFilters.emplace_back(narrowText, MatchType::Regex, FilterType::Track,
+                RGB(255, 255, 255), RGB(0, 0, 0));
+
+        if (m_quickFilterState.stop)
+            newFilters.emplace_back(narrowText, MatchType::Regex, FilterType::Stop,
+                RGB(255, 255, 255), RGB(0, 0, 0));
+
+        // Commit atomically
+        m_quickFilters = std::move(newFilters);
+        if (m_quickFilterState.token)
+            m_quickWideRegex = std::move(testWre);
+        else
+            m_quickWideRegex = std::wregex{};
+    }
+    catch (const std::regex_error&)
+    {
+        // Keep existing cache; caller signals error indicator
+        return false;
+    }
+    return true;
+}
+
+void CLogView::SetQuickFilter(const QuickFilterState& newState)
+{
+    if (newState == m_quickFilterState)
+        return;
+
+    bool visibilityChanged = (newState.text != m_quickFilterState.text ||
+                              newState.exclude != m_quickFilterState.exclude);
+    bool renderingChanged = (newState.highlight != m_quickFilterState.highlight ||
+                             newState.token != m_quickFilterState.token ||
+                             newState.track != m_quickFilterState.track ||
+                             newState.stop != m_quickFilterState.stop);
+
+    m_quickFilterState = newState;
+
+    if (!RebuildQuickFilters())
+        return; // invalid regex — keep old cache, nothing to update
+
+    if (visibilityChanged)
+        ApplyFilters();
+    else if (renderingChanged)
+        Invalidate(FALSE);
+}
+
+QuickFilterState CLogView::GetQuickFilter() const
+{
+    return m_quickFilterState;
 }
 
 } // namespace debugviewpp

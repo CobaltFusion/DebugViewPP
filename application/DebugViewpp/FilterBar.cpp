@@ -1,0 +1,220 @@
+// (C) Copyright Gert-Jan de Vos and Jan Wilmans 2013.
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at
+// http://www.boost.org/LICENSE_1_0.txt)
+
+#include <regex>
+#include "resource.h"
+#include "MainFrame.h"
+#include "FilterBar.h"
+
+namespace fusion {
+namespace debugviewpp {
+
+CFilterBar::CFilterBar(CMainFrame& mainFrame) :
+    m_mainFrame(mainFrame)
+{
+}
+
+BOOL CFilterBar::PreTranslateMessage(MSG* pMsg)
+{
+    // Escape must not close/destroy the permanent bar
+    if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_ESCAPE)
+        return FALSE;
+    return IsDialogMessage(pMsg);
+}
+
+BOOL CFilterBar::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
+{
+    DlgResize_Init();
+
+    m_errorBrush = CreateSolidBrush(RGB(255, 200, 200));
+
+    CMessageLoop* pLoop = _Module.GetMessageLoop();
+    ATLASSERT(pLoop != nullptr);
+    pLoop->AddMessageFilter(this);
+
+    return TRUE;
+}
+
+void CFilterBar::OnDestroy()
+{
+    KillTimer(kDebounceTimerId);
+
+    if (m_errorBrush)
+    {
+        DeleteObject(m_errorBrush);
+        m_errorBrush = nullptr;
+    }
+
+    CMessageLoop* pLoop = _Module.GetMessageLoop();
+    if (pLoop != nullptr)
+        pLoop->RemoveMessageFilter(this);
+}
+
+QuickFilterState CFilterBar::GetState() const
+{
+    QuickFilterState s;
+    s.text      = Win32::GetDlgItemText(*this, IDC_QUICKFILTER_TEXT);
+    s.exclude   = IsDlgButtonChecked(IDC_QUICKFILTER_EXCL)      == BST_CHECKED;
+    s.highlight = IsDlgButtonChecked(IDC_QUICKFILTER_HIGHLIGHT)  == BST_CHECKED;
+    s.token     = IsDlgButtonChecked(IDC_QUICKFILTER_TOKEN)      == BST_CHECKED;
+    s.track     = IsDlgButtonChecked(IDC_QUICKFILTER_TRACK)      == BST_CHECKED;
+    s.stop      = IsDlgButtonChecked(IDC_QUICKFILTER_STOP)       == BST_CHECKED;
+    return s;
+}
+
+void CFilterBar::SetState(const QuickFilterState& s)
+{
+    m_suppressNotify = true;
+    SetDlgItemText(IDC_QUICKFILTER_TEXT, s.text.c_str());
+    CheckDlgButton(IDC_QUICKFILTER_EXCL,      s.exclude    ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(IDC_QUICKFILTER_HIGHLIGHT,  s.highlight  ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(IDC_QUICKFILTER_TOKEN,      s.token      ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(IDC_QUICKFILTER_TRACK,      s.track      ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(IDC_QUICKFILTER_STOP,       s.stop       ? BST_CHECKED : BST_UNCHECKED);
+    m_suppressNotify = false;
+    UpdateErrorIndicator();
+}
+
+void CFilterBar::Enable(bool enable)
+{
+    GetDlgItem(IDC_QUICKFILTER_TEXT).EnableWindow(enable ? TRUE : FALSE);
+    GetDlgItem(IDC_QUICKFILTER_CLEAR).EnableWindow(enable ? TRUE : FALSE);
+    GetDlgItem(IDC_QUICKFILTER_EXCL).EnableWindow(enable ? TRUE : FALSE);
+    GetDlgItem(IDC_QUICKFILTER_HIGHLIGHT).EnableWindow(enable ? TRUE : FALSE);
+    GetDlgItem(IDC_QUICKFILTER_TOKEN).EnableWindow(enable ? TRUE : FALSE);
+    GetDlgItem(IDC_QUICKFILTER_TRACK).EnableWindow(enable ? TRUE : FALSE);
+    GetDlgItem(IDC_QUICKFILTER_STOP).EnableWindow(enable ? TRUE : FALSE);
+}
+
+// Preprocess "mot1 AND mot2" → "(?=.*mot1)(?=.*mot2)" for validation
+static std::string PreprocessAndFilter(const std::wstring& wide)
+{
+    std::string narrow(wide.begin(), wide.end());
+    std::string upper = narrow;
+    std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
+
+    const std::string sep = " AND ";
+    std::vector<std::string> terms;
+    size_t pos = 0, upperPos = 0;
+    while (true)
+    {
+        size_t found = upper.find(sep, upperPos);
+        if (found == std::string::npos) { terms.push_back(narrow.substr(pos)); break; }
+        terms.push_back(narrow.substr(pos, found - pos));
+        pos = found + sep.size();
+        upperPos = pos;
+    }
+    if (terms.size() <= 1)
+        return narrow;
+    std::string result;
+    for (auto& t : terms) if (!t.empty()) result += "(?=.*" + t + ")";
+    return result;
+}
+
+bool CFilterBar::ValidateRegex() const
+{
+    auto text = Win32::GetDlgItemText(*this, IDC_QUICKFILTER_TEXT);
+    if (text.empty())
+        return true;
+    std::string processed = PreprocessAndFilter(text);
+    try
+    {
+        std::regex re(processed, std::regex::ECMAScript | std::regex::icase);
+        return true;
+    }
+    catch (const std::regex_error&)
+    {
+        return false;
+    }
+}
+
+void CFilterBar::UpdateErrorIndicator()
+{
+    bool wasError = m_regexError;
+    m_regexError = !ValidateRegex();
+    if (m_regexError != wasError)
+        GetDlgItem(IDC_QUICKFILTER_TEXT).Invalidate();
+}
+
+LRESULT CFilterBar::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
+{
+    if (reinterpret_cast<HWND>(lParam) == GetDlgItem(IDC_QUICKFILTER_TEXT) && m_regexError)
+    {
+        CDCHandle dc(reinterpret_cast<HDC>(wParam));
+        dc.SetBkColor(RGB(255, 200, 200));
+        return reinterpret_cast<LRESULT>(m_errorBrush);
+    }
+    SetMsgHandled(FALSE);
+    return 0;
+}
+
+void CFilterBar::OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
+{
+    if (m_suppressNotify)
+        return;
+
+    UpdateErrorIndicator();
+
+    if (m_regexError)
+    {
+        // Invalid regex: cancel debounce timer, keep last valid cache
+        KillTimer(kDebounceTimerId);
+        return;
+    }
+
+    // Start/restart debounce timer
+    KillTimer(kDebounceTimerId);
+    SetTimer(kDebounceTimerId, kDebounceMs, nullptr);
+}
+
+void CFilterBar::OnTimer(UINT_PTR nIDEvent)
+{
+    if (nIDEvent == kDebounceTimerId)
+    {
+        KillTimer(kDebounceTimerId);
+        NotifyNow();
+    }
+}
+
+void CFilterBar::OnCheckboxChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
+{
+    if (m_suppressNotify)
+        return;
+    // Immediate application for checkbox clicks (no debounce)
+    if (!m_regexError)
+        NotifyNow();
+}
+
+void CFilterBar::OnTrackStop(WORD /*wNotifyCode*/, WORD wID, HWND /*hWndCtl*/)
+{
+    if (m_suppressNotify)
+        return;
+
+    // Track and Stop are mutually exclusive
+    m_suppressNotify = true;
+    if (wID == IDC_QUICKFILTER_TRACK && IsDlgButtonChecked(IDC_QUICKFILTER_TRACK) == BST_CHECKED)
+        CheckDlgButton(IDC_QUICKFILTER_STOP, BST_UNCHECKED);
+    else if (wID == IDC_QUICKFILTER_STOP && IsDlgButtonChecked(IDC_QUICKFILTER_STOP) == BST_CHECKED)
+        CheckDlgButton(IDC_QUICKFILTER_TRACK, BST_UNCHECKED);
+    m_suppressNotify = false;
+
+    if (!m_regexError)
+        NotifyNow();
+}
+
+void CFilterBar::OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
+{
+    KillTimer(kDebounceTimerId);
+    SetState(QuickFilterState{});
+    NotifyNow();  // immediate — field is now empty, always valid
+}
+
+void CFilterBar::NotifyNow()
+{
+    m_mainFrame.OnQuickFilterChanged();
+}
+
+} // namespace debugviewpp
+} // namespace fusion

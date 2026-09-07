@@ -14,6 +14,7 @@
 #include "FilterDlg.h"
 #include "DropTargetSupport.h"
 #include "Win32/Com.h"
+#include "QuickFilterState.h"
 
 #include <boost/property_tree/ptree_fwd.hpp>
 
@@ -193,6 +194,9 @@ public:
     LogFilter GetFilters() const;
     void SetFilters(const LogFilter& filter);
 
+    void SetQuickFilter(const QuickFilterState& state);
+    QuickFilterState GetQuickFilter() const;
+
     using CListViewCtrl::GetItemText;
     std::wstring GetLineAsText(int item) const;
     std::wstring GetItemWText(int item, int subItem) const;
@@ -305,6 +309,7 @@ private:
     bool MatchFilterType(FilterType::type type, const Message& msg) const;
     TextColor GetTextColor(const Message& msg) const;
     void ResetFilters();
+    bool RebuildQuickFilters(); // returns false if regex is invalid (keeps old cache)
 
     std::wstring m_name;
     CMainFrame& m_mainFrame;
@@ -332,6 +337,10 @@ private:
     int m_scrollX;
     std::wstring m_dispInfoText;
     Win32::ComObjectPtr<DropTargetSupport> m_pDropTargetSupport;
+
+    QuickFilterState m_quickFilterState;
+    std::vector<Filter> m_quickFilters;   // cached; rebuilt by RebuildQuickFilters()
+    std::wregex m_quickWideRegex;         // cached wide regex for Token rendering
 };
 
 } // namespace debugviewpp
