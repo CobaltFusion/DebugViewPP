@@ -1,6 +1,7 @@
 .vs/
 .vscode/
 vs2022/
+vs2026/
 build/
 out/
 bin/
@@ -9,3 +10,15 @@ bin
 obj/
 Testing/
 install/
+x64/
+Release/
+Debug/
+graphify-out/
+ruvector.db
+.serena/
+UpgradeLog.htm
+SaveLoadLogFile_unique_test_filename
+# Directories from master branch (root-level, not part of develop layout)
+DebugView++/
+Libraries/
+OutputForwarderVSIX/
