@@ -115,6 +115,7 @@ private:
         WM_SYSTEMTRAYICON,
     };
     static constexpr UINT_PTR kResumeTooltipTimer = 100;
+    static constexpr UINT_PTR kWhatsNewTimer = 101;
 
     DECLARE_MSG_MAP()
 
@@ -187,6 +188,7 @@ private:
     void OnLogCrop(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogPause(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogDisplayPause(UINT uNotifyCode, int nID, CWindow wndCtl);
+    void OnHelpWhatsNew(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogGlobal(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogKernel(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogKernelVerbose(UINT uNotifyCode, int nID, CWindow wndCtl);
@@ -245,6 +247,7 @@ private:
     bool m_passthroughMode = false;
     bool m_plusTabAdded = false;
     bool m_displayPaused = false;
+    bool m_showWhatsNew = false;
     CToolTipCtrl m_floatTip;
     std::wstring m_floatTipText;
     DbgviewReader* m_pDbgviewReader = nullptr;

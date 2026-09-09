@@ -41,6 +41,7 @@
 #include "FileOptionDlg.h"
 #include "LogView.h"
 #include "MainFrame.h"
+#include "WhatsNewDlg.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -151,6 +152,7 @@ BEGIN_MSG_MAP2(CMainFrame)
     COMMAND_ID_HANDLER_EX(ID_OPTIONS_ALWAYSONTOP, OnAlwaysOnTop)
     COMMAND_ID_HANDLER_EX(ID_OPTIONS_HIDE, OnHide)
     COMMAND_ID_HANDLER_EX(ID_APP_ABOUT, OnAppAbout)
+    COMMAND_ID_HANDLER_EX(ID_HELP_WHATSNEW, OnHelpWhatsNew)
     NOTIFY_CODE_HANDLER_EX(CTCN_BEGINITEMDRAG, OnBeginTabDrag)
     NOTIFY_CODE_HANDLER_EX(CTCN_SELCHANGING, OnSelChanging)
     NOTIFY_CODE_HANDLER_EX(CTCN_SELCHANGE, OnChangeTab)
@@ -267,6 +269,8 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     UIAddStatusBar(m_hWndStatusBar);
 
     // Balloon tooltip flottant pour le résumé de reprise
+    LoadLibraryW(L"Riched20.dll"); // requis pour RichEdit20W dans IDD_WHATSNEW
+
     m_floatTip.Create(*this, rcDefault, nullptr,
         WS_POPUP | TTS_BALLOON | TTS_NOPREFIX | TTS_ALWAYSTIP);
     if (m_floatTip.IsWindow())
@@ -287,6 +291,10 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
 
     SetLogFont();
     LoadSettings();
+
+    // Ouvrir "What's New" après que la fenêtre principale soit visible
+    if (m_showWhatsNew)
+        SetTimer(kWhatsNewTimer, 500);
 
     // register object for message filtering and idle updates
     CMessageLoop* pLoop = _Module.GetMessageLoop();
@@ -353,6 +361,7 @@ void CMainFrame::UpdateUI()
     UISetCheck(ID_OPTIONS_HIDE, m_hide);
     UISetCheck(ID_LOG_PAUSE, !m_pLocalReader);
     UISetCheck(ID_LOG_DISPLAY_PAUSE, m_displayPaused);
+    UIEnable(ID_HELP_WHATSNEW, TRUE);
     UIEnable(ID_LOG_GLOBAL, !!m_pLocalReader);
     UISetCheck(ID_LOG_GLOBAL, m_tryGlobal);
     UISetCheck(ID_LOG_KERNEL, m_tryKernel);
@@ -719,6 +728,29 @@ bool CMainFrame::LoadSettings()
     DWORD cy = 0;
     CRegKey reg;
     reg.Create(HKEY_CURRENT_USER, RegistryPath);
+
+    // Détection de mise à jour pour "What's New"
+    {
+        auto lastVer = Win32::RegGetStringValue(reg, L"LastVersion", L"0.0.0.0");
+        std::wstring curVer(VERSION_STR, VERSION_STR + strlen(VERSION_STR));
+        auto parseVer = [](const std::wstring& v) {
+            std::array<int, 4> p = {};
+            int i = 0;
+            std::wistringstream ss(v);
+            std::wstring tok;
+            while (std::getline(ss, tok, L'.') && i < 4)
+                try { p[i++] = std::stoi(tok); } catch (...) {}
+            return p;
+        };
+        // Comparer uniquement MAJOR.MINOR.PATCH (les 3 premiers chiffres)
+        // Le 4e chiffre (build) ne déclenche pas la boîte de dialogue
+        auto curParts  = parseVer(curVer);
+        auto lastParts = parseVer(lastVer);
+        std::array<int,3> cur3  = { curParts[0],  curParts[1],  curParts[2] };
+        std::array<int,3> last3 = { lastParts[0], lastParts[1], lastParts[2] };
+        m_showWhatsNew = (cur3 > last3);
+    }
+
     if (reg.QueryDWORDValue(L"X", x) == ERROR_SUCCESS &&
         reg.QueryDWORDValue(L"Y", y) == ERROR_SUCCESS &&
         reg.QueryDWORDValue(L"Width", cx) == ERROR_SUCCESS &&
@@ -857,6 +889,7 @@ void CMainFrame::SaveSettings()
 
     reg.SetStringValue(L"FontName", m_logfont.lfFaceName);
     reg.SetDWORDValue(L"FontSize", LogFontSizeToPointSize(m_logfont.lfHeight));
+    reg.SetStringValue(L"LastVersion", WStr(VERSION_STR));
 
     reg.RecurseDeleteKey(L"Views");
 
@@ -1658,6 +1691,14 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
             m_floatTip.SendMessage(TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&ti));
         }
     }
+    else if (nIDEvent == kWhatsNewTimer)
+    {
+        KillTimer(kWhatsNewTimer);
+        CWhatsNewDlg dlg;
+        dlg.DoModal(*this);
+        // Marquer la version comme vue dès que la boîte est fermée
+        SaveSettings();
+    }
 }
 
 void CMainFrame::OnLogGlobal(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
@@ -1943,6 +1984,12 @@ void CMainFrame::SetLogFont()
         GetView(i).SetFont(hFont.get());
     }
     m_hFont = std::move(hFont);
+}
+
+void CMainFrame::OnHelpWhatsNew(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
+{
+    CWhatsNewDlg dlg;
+    dlg.DoModal(*this);
 }
 
 void CMainFrame::OnAppAbout(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)

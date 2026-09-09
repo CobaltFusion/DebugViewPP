@@ -1,7 +1,15 @@
 project(Debugviewpp)
 
+# Copier CHANGELOG.md dans res/ pour intégration comme ressource RCDATA
+configure_file(
+    ${CMAKE_SOURCE_DIR}/CHANGELOG.md
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/CHANGELOG.md
+    COPYONLY
+)
+
 add_executable(Debugviewpp
     AboutDlg.cpp
+    WhatsNewDlg.cpp
     CLogViewTabItem2.cpp
     DebugView++.cpp
     DropTargetSupport.cpp

@@ -1,0 +1,171 @@
+# DebugView++ — Notes de version
+
+## v1.21.3.0 — 2026-09-09
+
+### Boîte "What's New" — Corrections d'affichage et d'ergonomie
+
+- **Caractères accentués** : correction de l'échappement Unicode RTF, les lettres accentuées (é, è, à...) s'affichent correctement au lieu d'un `?`.
+- **Performance du défilement** : le défilement vertical est nettement plus fluide (formatage RTF optimisé, ligne par ligne).
+- **Taille de police** : réduite pour rester cohérente avec le reste de l'interface.
+- **Alignement du texte** : le contenu s'affiche désormais aligné en haut à l'ouverture, sans texte présélectionné.
+- **Taille de la boîte mémorisée** : la fenêtre retrouve sa dernière taille à chaque ouverture.
+- **Bouton "Fermer" centré** : reste centré horizontalement lors du redimensionnement de la boîte.
+
+---
+
+## v1.21.2.0 — 2026-09-08
+
+### Boîte "What's New" — Notes de version intégrées
+
+- Le **CHANGELOG** est maintenant embarqué dans l'exécutable comme ressource.
+- Une boîte de dialogue **What's New** affiche le contenu du changelog, avec formatage : titres, texte gras, listes et code.
+- Au démarrage, si la version installée est supérieure à la version précédemment enregistrée (sur les 3 premiers chiffres), la boîte s'ouvre automatiquement.
+- Accessible à tout moment via le menu **Aide > What's New...**.
+- La version vue est enregistrée dans le registre ; la boîte ne réapparaît pas jusqu'à la prochaine mise à jour.
+
+---
+
+## v1.21.1.0 — 2026-09-08
+
+### Barre d'outils : contrôle de la capture
+
+Deux nouveaux boutons ajoutés avant le bouton AutoScroll :
+
+**Stop Capture** ⏹
+- Arrête toutes les sources actives (Win32, Global Win32, Kernel) d'un seul clic. Un second clic relance la capture.
+- Inscrit `<stopped>` / `<started>` dans le log à chaque changement d'état.
+
+**Pause Display** ⏸
+- Gèle l'affichage sans interrompre la capture. Les messages continuent d'arriver en arrière-plan.
+- À la reprise, les lignes accumulées s'affichent instantanément, et une info-bulle indique le nombre de messages chargés.
+- Inscrit `<display paused>` / `<display resumed>` dans le log.
+
+---
+
+## v1.21.0.0 — 2026-09-07
+
+### Barre de filtrage rapide (FilterBar)
+
+Nouvelle barre permanente « Filter: » dans la barre d'outils, à côté de la barre de recherche.
+
+- **Champ texte** : expression régulière ECMAScript, insensible à la casse. Syntaxe `mot1 AND mot2` pour filtrer sur plusieurs termes simultanément.
+- **Application différée** : 150 ms après la dernière frappe pour ne pas bloquer l'interface. Les cases à cocher s'appliquent immédiatement.
+- **Cases à cocher** : Excl (exclusion), Highlight (surlignage), Token (coloration des mots), Track (suivi), Stop (arrêt au motif).
+- **Track et Stop sont mutuellement exclusifs** : cocher l'un décoche automatiquement l'autre.
+- **Par onglet** : chaque vue conserve son propre état, changé automatiquement lors du changement d'onglet.
+- **Indicateur d'erreur** : fond rouge si la regex est invalide ; le dernier filtre valide reste actif.
+- **Surlignage vert** pour le mode Highlight, distinct du jaune de la barre Find.
+- **Persistance** : l'état complet (texte + cases) est sauvegardé par onglet entre les sessions.
+
+### Barre de recherche (Find bar)
+
+- **Recherche en temps réel** : se déclenche automatiquement pendant la saisie (150 ms de debounce).
+- **Focus préservé** : le champ de saisie ne perd plus le focus lors de chaque occurrence trouvée.
+- **Bouton X** : efface le texte et supprime immédiatement les surlignages.
+- **Champ vide** : effacer le contenu supprime les surlignages sans bip.
+
+### Gestion des onglets
+
+- La barre d'onglets est **toujours visible**, même avec une seule vue ouverte.
+- Onglet permanent **+** en fin de barre pour créer une nouvelle vue d'un seul clic.
+
+### Raccourcis clavier
+
+| Raccourci | Action |
+|---|---|
+| `Ctrl+A` | Sélectionner toutes les lignes filtrées |
+| `Ctrl+C` | Copier la sélection (texte complet) |
+| `Ctrl+Shift+C` | Copier uniquement les messages |
+| `Ctrl+W` | Fermer l'onglet actif |
+| `Ctrl+L` | Vider la vue |
+| `Ctrl+P` / `Pause` | Pause / reprise de la capture |
+
+### Numéro de version dans la barre de titre
+
+Le numéro de version s'affiche dans le titre de la fenêtre (ex. `DebugView++ v1.21.1.0`) pour confirmer qu'un build est à jour.
+
+---
+
+## v1.20.0.0 — 2026-04-23
+
+Nouvelles fonctionnalités :
+- Support initial des messages provenant des applications **UWP**.
+- Capture des messages **kernel** (mode verbose et pass-through).
+- Nouvel argument ligne de commande `/tab:` pour sélectionner un onglet au démarrage.
+
+Corrections :
+- Les messages Unicode (UTF-16) étaient parfois corrompus selon la configuration Windows.
+- La 5000e ligne n'était pas affichée dans la vue (régression depuis v1.9.0.28).
+
+---
+
+## v1.9.0.x — 2024 à 2026 (non publié sur GitHub)
+
+Le développement a continué activement entre v1.9.0.28 et v1.20, mais sans release GitHub officielle. Les changements suivants ont été intégrés dans v1.20 :
+
+- Capture des messages **kernel** : timestamps précis, mode verbose (désactivé par défaut), mode pass-through.
+- Support du pilote `Dbgv.sys` embarqué directement dans l'exécutable.
+- Correction : la **5000e ligne** n'était pas affichée dans la vue.
+- Migration vers le **runtime statiquement lié** (corrige une régression depuis le passage à CMake).
+- Nouvel argument **`/tab:<nom>`** pour sélectionner un onglet au démarrage.
+- Permissions correctes pour les applications packagées (UWP).
+- Amélioration de la précision des horodatages relatifs.
+- Nombreuses corrections de warnings de compilation et refactoring CMake.
+
+---
+
+## v1.9.0.28 — 2024-02-24
+
+Mise à jour de maintenance. Chaque archive ZIP contient désormais l'exécutable standard et la version compressée UPX.
+
+---
+
+## v1.9.0.24 — 2024-02-22
+
+- Correction de la restauration de la géométrie de fenêtre.
+- Configuration du chemin NuGet personnalisable en ligne de commande.
+
+---
+
+## v1.8.0.103 — 2020-11-19
+
+- Mise à jour vers WTL 10.0.320.
+- Corrections mineures d'avertissements de compilation.
+
+---
+
+## v1.8.0.95 — 2020-05-24
+
+- Ajout du support **SendMessage**.
+- Mise à jour vers WTL 10.0.10077.
+
+---
+
+## v1.8.0.86 — 2019-09-08
+
+- Nettoyage du code avec clang-tidy.
+- Correction d'un bug UDP : les chaînes contenant des caractères `\0` corrompaient les messages.
+
+---
+
+## v1.8.0.46 — 2019-05-14
+
+- Correction d'un crash lors du rendu de surlignages hors écran.
+
+---
+
+## v1.8.0.34 — 2018-08-30
+
+- Ajout des filtres regex **sensibles à la casse**.
+
+---
+
+## v1.8.0.33 — 2018-08-26
+
+- Correction des conversions Unicode lors de la copie dans le presse-papiers.
+- Correction d'un crash rare dans la barre de statut.
+- Ajout de l'entrée de menu **Copy Messages** (colonne Message uniquement).
+- Correction du comportement de `Ctrl+C` / `Ctrl+X`.
+- Correction d'un bug de corruption mémoire.
+- Lecture de très grands fichiers log sans blocage de l'interface.
+- Correction de la détection des fichiers dont la taille diminue.
