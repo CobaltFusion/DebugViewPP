@@ -60,6 +60,9 @@ BEGIN
     BUTTON      ID_VIEW_COPY
     BUTTON      ID_LOG_CLEAR
     SEPARATOR
+    BUTTON      ID_LOG_PAUSE
+    BUTTON      ID_LOG_DISPLAY_PAUSE
+    SEPARATOR
     BUTTON      ID_VIEW_SCROLL
     BUTTON      ID_VIEW_TIME
     BUTTON      ID_OPTIONS_FONT
@@ -70,8 +73,6 @@ BEGIN
     BUTTON      ID_VIEW_PREVIOUS_BOOKMARK
     BUTTON      ID_VIEW_NEXT_BOOKMARK
     BUTTON      ID_VIEW_CLEAR_BOOKMARKS
-    SEPARATOR
-    BUTTON      ID_LOG_PAUSE
 END
 
 
@@ -642,7 +643,8 @@ END
 
 STRINGTABLE
 BEGIN
-    ID_LOG_PAUSE            "Pause log recording\nPause"
+    ID_LOG_PAUSE            "Stop/Start capture (all sources)\nStop Capture"
+    ID_LOG_DISPLAY_PAUSE    "Pause/Resume display update (capture continues)\nPause Display"
     ID_LOG_GLOBAL           "Capture logs from all processes\nCapture Global Win32"
     ID_LOG_KERNEL           "Capture logs from kernel processes\nCapture Kernel Messages"
     ID_LOG_KERNEL_VERBOSE   "Enable verbose kernel messsages\nVerbose Kernel Messages"

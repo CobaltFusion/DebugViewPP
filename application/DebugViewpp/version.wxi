@@ -2,7 +2,7 @@
 <Include> 
     <?define ProductVersion.Major="1" ?> 
     <?define ProductVersion.Minor="21" ?> 
-    <?define ProductVersion.Revision="0" ?> 
-    <?define ProductVersion.Build="3" ?> 
-    <?define ProductVersion="1.21.0.3" ?> 
+    <?define ProductVersion.Revision="1" ?> 
+    <?define ProductVersion.Build="0" ?> 
+    <?define ProductVersion="1.21.1.0" ?> 
 </Include> 

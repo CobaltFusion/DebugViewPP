@@ -113,6 +113,7 @@ BEGIN_MSG_MAP2(CMainFrame)
     MSG_WM_CLOSE(OnClose)
     MSG_WM_QUERYENDSESSION(OnQueryEndSession)
     MSG_WM_ENDSESSION(OnEndSession)
+    MSG_WM_TIMER(OnTimer)
     MSG_WM_MOUSEWHEEL(OnMouseWheel)
     MSG_WM_CONTEXTMENU(OnContextMenu)
     MSG_WM_SYSCOMMAND(OnSysCommand)
@@ -131,6 +132,7 @@ BEGIN_MSG_MAP2(CMainFrame)
     COMMAND_ID_HANDLER_EX(ID_LOG_CLEAR, OnLogClear)
     COMMAND_ID_HANDLER_EX(ID_LOG_CROP, OnLogCrop)
     COMMAND_ID_HANDLER_EX(ID_LOG_PAUSE, OnLogPause)
+    COMMAND_ID_HANDLER_EX(ID_LOG_DISPLAY_PAUSE, OnLogDisplayPause)
     COMMAND_ID_HANDLER_EX(ID_LOG_GLOBAL, OnLogGlobal)
     COMMAND_ID_HANDLER_EX(ID_LOG_KERNEL, OnLogKernel)
     COMMAND_ID_HANDLER_EX(ID_LOG_KERNEL_VERBOSE, OnLogKernelVerbose)
@@ -264,6 +266,21 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     m_statusBar.SetPanes(paneIds, 5, false);
     UIAddStatusBar(m_hWndStatusBar);
 
+    // Balloon tooltip flottant pour le résumé de reprise
+    m_floatTip.Create(*this, rcDefault, nullptr,
+        WS_POPUP | TTS_BALLOON | TTS_NOPREFIX | TTS_ALWAYSTIP);
+    if (m_floatTip.IsWindow())
+    {
+        m_floatTip.SetMaxTipWidth(300);
+        TOOLINFO ti = {};
+        ti.cbSize = sizeof(TOOLINFO);
+        ti.uFlags = TTF_TRACK | TTF_ABSOLUTE;
+        ti.hwnd = m_hWnd;
+        ti.uId = kResumeTooltipTimer;
+        ti.lpszText = LPSTR_TEXTCALLBACK;
+        m_floatTip.SendMessage(TTM_ADDTOOL, 0, reinterpret_cast<LPARAM>(&ti));
+    }
+
     CreateTabWindow(*this, rcDefault, CTCS_CLOSEBUTTON | CTCS_DRAGREARRANGE);
     AddFilterView(L"View");
     // Tab control always visible — do NOT call HideTabControl()
@@ -335,6 +352,7 @@ void CMainFrame::UpdateUI()
     UISetCheck(ID_OPTIONS_ALWAYSONTOP, GetAlwaysOnTop());
     UISetCheck(ID_OPTIONS_HIDE, m_hide);
     UISetCheck(ID_LOG_PAUSE, !m_pLocalReader);
+    UISetCheck(ID_LOG_DISPLAY_PAUSE, m_displayPaused);
     UIEnable(ID_LOG_GLOBAL, !!m_pLocalReader);
     UISetCheck(ID_LOG_GLOBAL, m_tryGlobal);
     UISetCheck(ID_LOG_KERNEL, m_tryKernel);
@@ -481,6 +499,14 @@ bool CMainFrame::OnUpdate()
     if (m_incomingMessages.empty())
     {
         return false;
+    }
+
+    if (m_displayPaused)
+    {
+        // Lignes bufferisées — on continue à drainer la source mais sans dispatcher aux vues
+        if (!m_incomingMessages.empty())
+            m_GuiExecutorClient->CallAfter(100ms, [this] { OnUpdate(); });
+        return true;
     }
 
     auto linesbucket = std::move(m_incomingMessages.front());
@@ -1469,7 +1495,7 @@ void CMainFrame::Pause()
         m_logSources.Remove(m_pKernelReader);
         m_pKernelReader = nullptr;
     }
-    m_logSources.AddMessage("<paused>");
+    m_logSources.AddMessage("<stopped>");
 }
 
 void CMainFrame::UpdateTitle()
@@ -1548,6 +1574,7 @@ void CMainFrame::Resume()
             m_tryKernel = false;
         }
     }
+    m_logSources.AddMessage("<started>");
     UpdateTitle();
 }
 
@@ -1560,6 +1587,76 @@ void CMainFrame::OnLogPause(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*
     else
     {
         Pause();
+    }
+}
+
+void CMainFrame::OnLogDisplayPause(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
+{
+    auto flushNow = [this]() {
+        // Vider la queue LogSources synchronement pour que le message apparaîsse immédiatement
+        auto lines = m_logSources.GetLines();
+        Lines bucket;
+        for (auto&& line : lines)
+            bucket.emplace_back(std::move(line));
+        if (!bucket.empty())
+            ProcessLines(bucket);
+    };
+
+    m_displayPaused = !m_displayPaused;
+
+    if (m_displayPaused)
+    {
+        m_logSources.AddMessage("<display paused>");
+        flushNow(); // dispatch avant de freezer l'affichage
+    }
+    else
+    {
+        // Compter les messages en attente AVANT d'ajouter le message de reprise
+        size_t count = 0;
+        for (auto& b : m_incomingMessages) count += b.size();
+
+        m_logSources.AddMessage("<display resumed>");
+        flushNow();
+
+        if (!m_incomingMessages.empty())
+            m_GuiExecutorClient->CallAfter(0ms, [this] { OnUpdate(); });
+
+        // Tooltip flottant près du curseur
+        if (count > 0 && m_floatTip.IsWindow())
+        {
+            m_floatTipText = std::format(L"{} message{} chargé{}",
+                count, count > 1 ? L"s" : L"", count > 1 ? L"s" : L"");
+
+            TOOLINFO ti = {};
+            ti.cbSize = sizeof(TOOLINFO);
+            ti.hwnd = m_hWnd;
+            ti.uId = kResumeTooltipTimer;
+            ti.lpszText = const_cast<LPWSTR>(m_floatTipText.c_str());
+
+            m_floatTip.SendMessage(TTM_UPDATETIPTEXT, 0, reinterpret_cast<LPARAM>(&ti));
+
+            POINT pt;
+            GetCursorPos(&pt);
+            m_floatTip.SendMessage(TTM_TRACKPOSITION, 0, MAKELPARAM(pt.x + 12, pt.y + 12));
+            m_floatTip.SendMessage(TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&ti));
+            SetTimer(kResumeTooltipTimer, 3000);
+        }
+    }
+}
+
+void CMainFrame::OnTimer(UINT_PTR nIDEvent)
+{
+    if (nIDEvent == kResumeTooltipTimer)
+    {
+        KillTimer(kResumeTooltipTimer);
+        if (m_floatTip.IsWindow())
+        {
+            TOOLINFO ti = {};
+            ti.cbSize = sizeof(TOOLINFO);
+            ti.hwnd = m_hWnd;
+            ti.uId = kResumeTooltipTimer;
+            m_floatTip.SendMessage(TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&ti));
+        }
     }
 }
 

@@ -63,6 +63,7 @@ public:
 
     BEGIN_UPDATE_UI_MAP(CMainFrame)
         UPDATE_ELEMENT(ID_LOG_PAUSE, UPDUI_MENUPOPUP | UPDUI_TOOLBAR)
+        UPDATE_ELEMENT(ID_LOG_DISPLAY_PAUSE, UPDUI_TOOLBAR)
         UPDATE_ELEMENT(ID_LOG_GLOBAL, UPDUI_MENUPOPUP)
         UPDATE_ELEMENT(ID_LOG_KERNEL, UPDUI_MENUPOPUP)
         UPDATE_ELEMENT(ID_LOG_KERNEL_VERBOSE, UPDUI_MENUPOPUP)
@@ -113,6 +114,7 @@ private:
         WM_FIRST = WM_APP,
         WM_SYSTEMTRAYICON,
     };
+    static constexpr UINT_PTR kResumeTooltipTimer = 100;
 
     DECLARE_MSG_MAP()
 
@@ -126,6 +128,7 @@ private:
     LRESULT OnQueryEndSession(WPARAM wParam, LPARAM lParam);
     LRESULT OnEndSession(WPARAM wParam, LPARAM lParam);
     bool OnUpdate();
+    void OnTimer(UINT_PTR nIDEvent);
     bool OnMouseWheel(UINT nFlags, short zDelta, CPoint pt);
     void ProcessLines(const Lines& lines);
 
@@ -183,6 +186,7 @@ private:
     void OnLogClear(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogCrop(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogPause(UINT uNotifyCode, int nID, CWindow wndCtl);
+    void OnLogDisplayPause(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogGlobal(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogKernel(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogKernelVerbose(UINT uNotifyCode, int nID, CWindow wndCtl);
@@ -240,6 +244,9 @@ private:
     bool m_verboseKernelMessage = false;
     bool m_passthroughMode = false;
     bool m_plusTabAdded = false;
+    bool m_displayPaused = false;
+    CToolTipCtrl m_floatTip;
+    std::wstring m_floatTipText;
     DbgviewReader* m_pDbgviewReader = nullptr;
     std::vector<SourceInfo> m_sourceInfos;
     std::unique_ptr<GuiExecutorClient> m_GuiExecutorClient;
