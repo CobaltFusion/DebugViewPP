@@ -30,7 +30,7 @@
 #include "DebugViewppLib/Conversions.h"
 #include "CobaltFusion/scope_guard.h"
 #include "DebugViewppLib/ThemePalette.h"
-#include "DebugViewpp/ThemeState.h"
+#include "ThemeState.h"
 
 namespace fusion {
 namespace debugviewpp {
