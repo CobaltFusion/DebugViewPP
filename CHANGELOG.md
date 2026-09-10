@@ -1,5 +1,17 @@
 # DebugView++ — Notes de version
 
+## v1.22.0.0 — 2026-09-10
+
+### Thème sombre
+
+- **Nouveau thème sombre** disponible via **Options > Theme**, avec 3 modes : **Auto** (suit le thème Windows), **Always Dark**, **Always Light**.
+- Bascule **à chaud** sans redémarrage, y compris lors d'un changement de thème Windows en cours de session.
+- Choix mémorisé et restauré au prochain démarrage.
+- Couleurs adaptées dans les vues de logs, la barre de filtre et la boîte Rechercher, y compris pour le surlignage des filtres rapides (Quick Filter Highlight), sans jamais relancer le filtrage en cours.
+- Barre de titre sombre sur Windows 11 (thème natif appliqué en best-effort selon la version de Windows).
+- Respecte le mode **Contraste élevé** de Windows : celui-ci prend toujours le pas sur le thème choisi.
+- Les couleurs personnalisées par processus (Process Colors) ne sont pas affectées par le changement de thème.
+
 ## v1.21.3.0 — 2026-09-09
 
 ### Boîte "What's New" — Corrections d'affichage et d'ergonomie
