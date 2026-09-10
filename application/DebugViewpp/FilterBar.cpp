@@ -28,7 +28,7 @@ BOOL CFilterBar::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
 {
     DlgResize_Init();
 
-    m_errorBrush = CreateSolidBrush(RGB(255, 200, 200));
+    RefreshThemeResources();
 
     CMessageLoop* pLoop = _Module.GetMessageLoop();
     ATLASSERT(pLoop != nullptr);
@@ -47,9 +47,36 @@ void CFilterBar::OnDestroy()
         m_errorBrush = nullptr;
     }
 
+    if (m_darkBrush)
+    {
+        DeleteObject(m_darkBrush);
+        m_darkBrush = nullptr;
+    }
+
     CMessageLoop* pLoop = _Module.GetMessageLoop();
     if (pLoop != nullptr)
         pLoop->RemoveMessageFilter(this);
+}
+
+void CFilterBar::RecreateThemeBrush()
+{
+    if (m_darkBrush)  { DeleteObject(m_darkBrush);  m_darkBrush  = nullptr; }
+    if (m_errorBrush) { DeleteObject(m_errorBrush); m_errorBrush = nullptr; }
+    if (IsWindow())
+    {
+        m_darkBrush  = CreateSolidBrush(Colors::WindowBackground());
+        m_errorBrush = CreateSolidBrush(Colors::RegexErrorBackground());
+    }
+}
+
+void CFilterBar::RefreshThemeResources()
+{
+    RecreateThemeBrush();
+    ThemeKind kind = ThemeManager::Get().Kind();
+    HWND hEdit = GetDlgItem(IDC_QUICKFILTER_TEXT);
+    if (hEdit)
+        ThemeManager::Get().Compat().ApplyToControl(hEdit, NativeControlRole::Edit, kind);
+    Invalidate();
 }
 
 QuickFilterState CFilterBar::GetState() const
@@ -140,12 +167,36 @@ void CFilterBar::UpdateErrorIndicator()
 
 LRESULT CFilterBar::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
 {
-    if (reinterpret_cast<HWND>(lParam) == GetDlgItem(IDC_QUICKFILTER_TEXT) && m_regexError)
+    HWND hCtrl = reinterpret_cast<HWND>(lParam);
+    CDCHandle dc(reinterpret_cast<HDC>(wParam));
+
+    // Priorite 1 : erreur regex — m_errorBrush pre-cree dans RecreateThemeBrush
+    if (hCtrl == GetDlgItem(IDC_QUICKFILTER_TEXT) && m_regexError)
     {
-        CDCHandle dc(reinterpret_cast<HDC>(wParam));
-        dc.SetBkColor(RGB(255, 200, 200));
+        dc.SetTextColor(Colors::RegexErrorText());
+        dc.SetBkColor(Colors::RegexErrorBackground());
         return reinterpret_cast<LRESULT>(m_errorBrush);
     }
+
+    // Priorite 2 : dark mode (champ texte uniquement — Clear est un bouton)
+    if (hCtrl == GetDlgItem(IDC_QUICKFILTER_TEXT) && ThemeManager::Get().IsDark())
+    {
+        // m_darkBrush est cree dans RecreateThemeBrush(), appelee des OnInitDialog
+        // (via RefreshThemeResources()) : il ne doit normalement jamais etre null ici.
+        // S'il l'est neanmoins (echec GDI), ne pas fixer de couleurs de texte/fond
+        // sombres tout en laissant le controle peindre avec un brush clair par defaut
+        // (texte clair sur fond clair = illisible) : on laisse alors le traitement
+        // par defaut gerer entierement l'apparence.
+        if (m_darkBrush)
+        {
+            dc.SetTextColor(Colors::Text());
+            dc.SetBkColor(Colors::WindowBackground());
+            return reinterpret_cast<LRESULT>(m_darkBrush);
+        }
+        SetMsgHandled(FALSE);
+        return 0;
+    }
+
     SetMsgHandled(FALSE);
     return 0;
 }

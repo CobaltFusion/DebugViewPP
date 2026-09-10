@@ -982,6 +982,8 @@ void CMainFrame::AddFilterView(std::shared_ptr<CLogView> logview)
     pTabItem->Create(*this);
 
     logview->Create(pTabItem->GetLogViewParent(), rcDefault, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN);
+    if (logview && logview->IsWindow())
+        logview->RefreshThemeResources();
     logview->SetFont(m_hFont.get());
 
     pTabItem->SetText(logview->GetName().c_str());

@@ -7,6 +7,7 @@
 
 #include "CobaltFusion/AtlWinExt.h"
 #include "resource.h"
+#include "ThemeManager.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -29,6 +30,7 @@ public:
         MSG_WM_INITDIALOG(OnInitDialog)
         MSG_WM_DESTROY(OnDestroy)
         MSG_WM_TIMER(OnTimer)
+        MESSAGE_HANDLER_EX(WM_CTLCOLOREDIT, OnCtlColorEdit)
         COMMAND_ID_HANDLER_EX(IDOK, OnNext)
         COMMAND_ID_HANDLER_EX(IDC_NEXT, OnNext)
         COMMAND_ID_HANDLER_EX(IDC_PREVIOUS, OnPrevious)
@@ -57,11 +59,17 @@ public:
     void OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnTimer(UINT_PTR nIDEvent);
     void OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
+    void RefreshThemeResources();
 
 private:
     static constexpr UINT_PTR kFindDebounceTimerId = 43;
     static constexpr UINT kFindDebounceMs = 150;
+
+    LRESULT OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam);
+    void RecreateThemeBrush();
+
     CMainFrame& m_mainFrame;
+    HBRUSH m_darkBrush = nullptr;
 };
 
 } // namespace debugviewpp

@@ -15,6 +15,8 @@
 #include "resource.h"
 #include "MainFrame.h"
 #include "RenameProcessDlg.h"
+#include "ThemeManager.h"
+#include "DarkModeCompatibility.h"
 //#include "VersionHelpers.h"  // IsWindows10OrGreater ??
 
 #include <boost/algorithm/string.hpp>
@@ -2426,6 +2428,34 @@ void CLogView::SetQuickFilter(const QuickFilterState& newState)
 QuickFilterState CLogView::GetQuickFilter() const
 {
     return m_quickFilterState;
+}
+
+void CLogView::RefreshThemeResources()
+{
+    // Interdits : ApplyFilters(), SyncFilterBarFromCurrentView(), RebuildQuickFilters()
+
+    // Couleurs Quick Filter sans reconstruire les regex. m_quickFilters est un cache
+    // ephemere reconstruit a chaque frappe par RebuildQuickFilters() (jamais persiste) :
+    // muter bgColor/fgColor ici ne touche aucune couleur utilisateur sauvegardee.
+    for (auto& filter : m_quickFilters)
+    {
+        if (filter.filterType == FilterType::Highlight)
+        {
+            filter.bgColor = Colors::QuickFilterBackground();
+            filter.fgColor = Colors::QuickFilterText();
+        }
+    }
+
+    ThemeKind kind = ThemeManager::Get().Kind();
+    ThemeManager::Get().Compat().ApplyToControl(m_hWnd, NativeControlRole::ListView, kind);
+    if (m_hdr.IsWindow())
+        ThemeManager::Get().Compat().ApplyToControl(m_hdr.m_hWnd, NativeControlRole::Header, kind);
+
+    SetBkColor(Colors::WindowBackground());
+    SetTextBkColor(Colors::WindowBackground());
+    SetTextColor(Colors::Text());
+
+    Invalidate();
 }
 
 } // namespace debugviewpp

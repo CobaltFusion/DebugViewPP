@@ -24,6 +24,8 @@ BOOL CFindDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
 {
     DlgResize_Init();
 
+    RefreshThemeResources();
+
     // register object for message filtering and idle updates
     CMessageLoop* pLoop = _Module.GetMessageLoop();
     ATLASSERT(pLoop != nullptr);
@@ -34,12 +36,63 @@ BOOL CFindDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
 
 void CFindDlg::OnDestroy()
 {
+    if (m_darkBrush)
+    {
+        DeleteObject(m_darkBrush);
+        m_darkBrush = nullptr;
+    }
+
     // register object for message filtering and idle updates
     CMessageLoop* pLoop = _Module.GetMessageLoop();
     if (pLoop != nullptr)
     { // shutdown bug found by PVS studio
         pLoop->RemoveMessageFilter(this);
     }
+}
+
+void CFindDlg::RecreateThemeBrush()
+{
+    if (m_darkBrush) { DeleteObject(m_darkBrush); m_darkBrush = nullptr; }
+    if (IsWindow())
+        m_darkBrush = CreateSolidBrush(Colors::WindowBackground());
+}
+
+void CFindDlg::RefreshThemeResources()
+{
+    RecreateThemeBrush();
+    ThemeKind kind = ThemeManager::Get().Kind();
+    HWND hEdit = GetDlgItem(IDC_TEXT);
+    if (hEdit)
+        ThemeManager::Get().Compat().ApplyToControl(hEdit, NativeControlRole::Edit, kind);
+    Invalidate();
+}
+
+LRESULT CFindDlg::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
+{
+    HWND hCtrl = reinterpret_cast<HWND>(lParam);
+    CDCHandle dc(reinterpret_cast<HDC>(wParam));
+
+    // Dark mode uniquement (champ texte — le bouton "X" est exclu, pas de cas d'erreur ici)
+    if (hCtrl == GetDlgItem(IDC_TEXT) && ThemeManager::Get().IsDark())
+    {
+        // m_darkBrush est cree dans RecreateThemeBrush(), appelee des OnInitDialog
+        // (via RefreshThemeResources()) : il ne doit normalement jamais etre null ici.
+        // S'il l'est neanmoins, ne pas fixer de couleurs de texte/fond sombres tout en
+        // laissant le controle peindre avec un brush clair par defaut (texte clair sur
+        // fond clair = illisible) : on laisse alors le traitement par defaut gerer
+        // entierement l'apparence.
+        if (m_darkBrush)
+        {
+            dc.SetTextColor(Colors::Text());
+            dc.SetBkColor(Colors::WindowBackground());
+            return reinterpret_cast<LRESULT>(m_darkBrush);
+        }
+        SetMsgHandled(FALSE);
+        return 0;
+    }
+
+    SetMsgHandled(FALSE);
+    return 0;
 }
 
 void CFindDlg::OnNext(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/) const

@@ -8,6 +8,7 @@
 #include "CobaltFusion/AtlWinExt.h"
 #include "QuickFilterState.h"
 #include "resource.h"
+#include "ThemeManager.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -58,6 +59,7 @@ public:
     QuickFilterState GetState() const;
     void SetState(const QuickFilterState& state);  // no notification fired
     void Enable(bool enable);
+    void RefreshThemeResources();
 
 private:
     static constexpr UINT_PTR kDebounceTimerId = 42;
@@ -68,16 +70,18 @@ private:
     void OnTrackStop(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnTimer(UINT_PTR nIDEvent);
-    LRESULT OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/);
+    LRESULT OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam);
 
     bool ValidateRegex() const;     // returns true if current text is a valid regex
     void UpdateErrorIndicator();    // sets/clears red background on text field
     void NotifyNow();               // immediately forward state to MainFrame
+    void RecreateThemeBrush();
 
     CMainFrame& m_mainFrame;
     bool m_suppressNotify = false;
     bool m_regexError = false;
     HBRUSH m_errorBrush = nullptr;
+    HBRUSH m_darkBrush = nullptr;
 };
 
 } // namespace debugviewpp

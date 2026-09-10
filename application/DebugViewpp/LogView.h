@@ -217,6 +217,8 @@ public:
     void CopyMessagesToClipboard();
     std::wstring GetSelectedMessagesAsWString() const;
 
+    void RefreshThemeResources();
+
 private:
     DECLARE_MSG_MAP()
 
