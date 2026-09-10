@@ -109,7 +109,7 @@ public:
         RECT rect;
         dc.GetClipBox(&rect);
 
-        CPen graypen(CreatePen(PS_SOLID, 1, RGB(208, 212, 208)));
+        CPen graypen(CreatePen(PS_SOLID, 1, Colors::Separator()));
         dc.SelectPen(graypen);
         dc.MoveTo(rect.left, rect.bottom - 2);
         dc.LineTo(rect.right, rect.bottom - 2);

@@ -105,8 +105,8 @@ void LoadFilterSettings(std::vector<Filter>& filters, CRegKey& reg)
             Str(Win32::RegGetStringValue(regFilter)),
             IntToMatchType(Win32::RegGetDWORDValue(regFilter, L"MatchType", MatchType::Regex)),
             IntToFilterType(Win32::RegGetDWORDValue(regFilter, L"Type")),
-            Win32::RegGetDWORDValue(regFilter, L"BgColor", Colors::BackGround),
-            Win32::RegGetDWORDValue(regFilter, L"FgColor", Colors::Text),
+            Win32::RegGetDWORDValue(regFilter, L"BgColor", Colors::WindowBackground()),
+            Win32::RegGetDWORDValue(regFilter, L"FgColor", Colors::Text()),
             Win32::RegGetDWORDValue(regFilter, L"Enable", 1) != 0));
     }
 }

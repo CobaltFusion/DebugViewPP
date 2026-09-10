@@ -6,6 +6,7 @@
 // #include "stdafx.h"
 #include <cstdlib>
 #include "DebugViewppLib/Colors.h"
+#include "DebugViewppLib/ThemePalette.h"
 #include "CobaltFusion/Math.h"
 
 namespace fusion {
@@ -14,12 +15,46 @@ namespace debugviewpp {
 namespace Colors {
 
 extern const COLORREF Auto = 0x80808080;
-extern const COLORREF BackGround = GetSysColor(COLOR_WINDOW);
-extern const COLORREF Text = GetSysColor(COLOR_WINDOWTEXT);
-extern const COLORREF Highlight = RGB(255, 255, 55);
-extern const COLORREF Selection = RGB(128, 255, 255);
-extern const COLORREF ItemHighlight = GetSysColor(COLOR_HIGHLIGHT);
-extern const COLORREF ItemHighlightText = GetSysColor(COLOR_HIGHLIGHTTEXT);
+
+// Palette courante — initialisée Light (valides avant tout Refresh)
+static ThemePalette s_current;
+
+SystemColors ReadSystemColors()
+{
+    SystemColors c;
+    c.window        = GetSysColor(COLOR_WINDOW);
+    c.windowText    = GetSysColor(COLOR_WINDOWTEXT);
+    c.highlight     = GetSysColor(COLOR_HIGHLIGHT);
+    c.highlightText = GetSysColor(COLOR_HIGHLIGHTTEXT);
+    c.grayText      = GetSysColor(COLOR_GRAYTEXT);
+    c.buttonFace    = GetSysColor(COLOR_BTNFACE);
+    c.buttonText    = GetSysColor(COLOR_BTNTEXT);
+    c.buttonShadow  = GetSysColor(COLOR_BTNSHADOW);
+    return c;
+}
+
+void Refresh(ThemeKind kind)
+{
+    // Unique point de construction de la palette
+    s_current = BuildThemePalette(kind, ReadSystemColors());
+}
+
+const ThemePalette& Current() { return s_current; }
+
+// Accesseurs inline — ne pas dupliquer de valeur
+COLORREF WindowBackground()      { return s_current.windowBackground; }
+COLORREF Text()                  { return s_current.text; }
+COLORREF SelectionBackground()   { return s_current.selectionBackground; }
+COLORREF SelectionText()         { return s_current.selectionText; }
+COLORREF FindBackground()        { return s_current.findBackground; }
+COLORREF FindText()              { return s_current.findText; }
+COLORREF DragSelectionBackground() { return s_current.dragSelectionBackground; }
+COLORREF DragSelectionText()     { return s_current.dragSelectionText; }
+COLORREF QuickFilterBackground() { return s_current.quickFilterBackground; }
+COLORREF QuickFilterText()       { return s_current.quickFilterText; }
+COLORREF RegexErrorBackground()  { return s_current.regexErrorBackground; }
+COLORREF RegexErrorText()        { return s_current.regexErrorText; }
+COLORREF Separator()             { return s_current.separator; }
 
 } // namespace Colors
 

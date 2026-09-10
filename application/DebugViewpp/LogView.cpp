@@ -122,7 +122,7 @@ LogLine::LogLine(int line) :
 }
 
 ItemData::ItemData() :
-    color(Colors::BackGround, Colors::Text)
+    color(Colors::WindowBackground(), Colors::Text())
 {
 }
 
@@ -854,7 +854,7 @@ std::vector<Highlight> CLogView::GetHighlights(std::wstring_view text) const
                     auto itc = m_matchColors.find(Str(tok->str(i)));
                     if (itc != m_matchColors.end())
                     {
-                        InsertHighlight(highlights, Highlight(id, beginIndex, endIndex, TextColor(itc->second, Colors::Text)));
+                        InsertHighlight(highlights, Highlight(id, beginIndex, endIndex, TextColor(itc->second, Colors::Text())));
                     }
                 }
                 else
@@ -865,7 +865,7 @@ std::vector<Highlight> CLogView::GetHighlights(std::wstring_view text) const
         }
     }
 
-    InsertHighlight(highlights, text, m_highlightText, TextColor(Colors::Highlight, Colors::Text));
+    InsertHighlight(highlights, text, m_highlightText, TextColor(Colors::FindBackground(), Colors::FindText()));
 
     return highlights;
 }
@@ -944,7 +944,7 @@ Highlight CLogView::GetSelectionHighlight(CDCHandle dc, int iItem) const
 
     int begin = GetTextIndex(dc, iItem, x1);
     int end = GetTextIndex(dc, iItem, x2);
-    return Highlight(0, begin, end, TextColor(Colors::Selection, Colors::Text));
+    return Highlight(0, begin, end, TextColor(Colors::DragSelectionBackground(), Colors::DragSelectionText()));
 }
 
 void CLogView::DrawSubItem(CDCHandle dc, int iItem, int iSubItem, const ItemData& data) const
@@ -973,8 +973,8 @@ void CLogView::DrawItem(CDCHandle dc, int iItem, unsigned /*iItemState*/) const
 
     bool selected = GetItemState(iItem, LVIS_SELECTED) == LVIS_SELECTED;
     //bool focused = GetItemState(iItem, LVIS_FOCUSED) == LVIS_FOCUSED;
-    auto bkColor = selected ? Colors::ItemHighlight : data.color.back;
-    auto txColor = selected ? Colors::ItemHighlightText : data.color.fore;
+    auto bkColor = selected ? Colors::SelectionBackground() : data.color.back;
+    auto txColor = selected ? Colors::SelectionText() : data.color.fore;
 
     rect.left += GetColumnWidth(0);
     dc.FillSolidRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, bkColor);
@@ -1326,7 +1326,7 @@ void CLogView::OnViewFilterExclude(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*
 
 void CLogView::OnViewFilterToken(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    AddMessageFilter(FilterType::Token, Colors::BackGround, GetRandomTextColor());
+    AddMessageFilter(FilterType::Token, Colors::WindowBackground(), GetRandomTextColor());
 }
 
 void CLogView::OnViewFilterTrack(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
@@ -1417,7 +1417,7 @@ LRESULT CLogView::DoPaint(CDCHandle dc)
 {
     RECT rect;
     dc.GetClipBox(&rect);
-    dc.FillSolidRect(&rect, Colors::BackGround);
+    dc.FillSolidRect(&rect, Colors::WindowBackground());
     DefWindowProc(WM_PAINT, reinterpret_cast<WPARAM>(dc.m_hDC), 0);
     return CDRF_SKIPPOSTPAINT;
 }
@@ -2194,7 +2194,7 @@ TextColor CLogView::GetTextColor(const Message& msg) const
                 auto it = m_matchColors.find(MatchKey(match, filter.matchType));
                 if (it != m_matchColors.end())
                 {
-                    return TextColor(it->second, Colors::Text);
+                    return TextColor(it->second, Colors::Text());
                 }
             }
             else
@@ -2215,7 +2215,7 @@ TextColor CLogView::GetTextColor(const Message& msg) const
     }
 
     // Priority 4: Process color / Default
-    return TextColor(m_processColors ? msg.color : Colors::BackGround, Colors::Text);
+    return TextColor(m_processColors ? msg.color : Colors::WindowBackground(), Colors::Text());
 }
 
 bool CLogView::IsClearMessage(const Message& msg) const
@@ -2371,7 +2371,7 @@ bool CLogView::RebuildQuickFilters()
         if (m_quickFilterState.highlight)
             // Light green — distinct from Find (yellow) and from Token (light blue)
             newFilters.emplace_back(narrowText, MatchType::Regex, FilterType::Highlight,
-                RGB(144, 238, 144), RGB(0, 0, 0));
+                Colors::QuickFilterBackground(), Colors::QuickFilterText());
 
         if (m_quickFilterState.token)
             newFilters.emplace_back(narrowText, MatchType::Regex, FilterType::Token,

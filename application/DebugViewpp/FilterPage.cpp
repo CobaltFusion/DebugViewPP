@@ -123,11 +123,11 @@ void CFilterPageImpl::UpdateGridColors(int item) const
     auto autoCol = bgColor == Colors::Auto;
     if (autoCol && !SupportsAutoColor(GetFilterType(item)))
     {
-        bg.SetColor(Colors::BackGround);
+        bg.SetColor(Colors::WindowBackground());
         autoCol = false;
     }
-    text.SetBkColor(supportsColor && !autoCol ? bgColor : Colors::BackGround);
-    text.SetTextColor(supportsColor && !autoCol ? fg.GetColor() : Colors::Text);
+    text.SetBkColor(supportsColor && !autoCol ? bgColor : Colors::WindowBackground());
+    text.SetTextColor(supportsColor && !autoCol ? fg.GetColor() : Colors::Text());
 
     bg.SetEnabled(static_cast<BOOL>(supportsColor));
     bg.ShowAuto(SupportsAutoColor(GetFilterType(item)));
