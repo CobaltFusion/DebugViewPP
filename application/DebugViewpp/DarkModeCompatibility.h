@@ -1,6 +1,7 @@
 // application/DebugViewpp/DarkModeCompatibility.h
 #pragma once
 #include <windows.h>
+#include <cstdint>
 #include "DebugViewppLib/ThemePalette.h"  // ThemeKind
 #include "ThemeState.h"                   // NativeProcessMode
 
@@ -16,9 +17,9 @@ enum class NativeControlRole : std::uint8_t
 struct DarkModeCapabilities
 {
     bool officialDwm        = false; // DWMWA attr 20 (Win11 22000+)
-    bool privateProcessMode = false; // ordinal 135
-    bool privateWindowMode  = false; // ordinal 133
-    bool nativeControlThemes = false; // "DarkMode_Explorer"
+    bool privateProcessMode = false; // legacy dark-mode process toggle (private API)
+    bool privateWindowMode  = false; // legacy dark-mode per-window toggle (private API)
+    bool nativeControlThemes = false; // legacy dark visual style for native controls (private API)
 };
 
 class DarkModeCompatibility

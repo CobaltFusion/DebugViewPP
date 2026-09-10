@@ -78,8 +78,11 @@ DarkModeCapabilities DarkModeCompatibility::InitializeProcess(NativeProcessMode 
 
     m_caps.privateProcessMode = (m_fnSetPreferredAppMode || m_fnAllowDarkModeForApp);
     m_caps.privateWindowMode  = (m_fnAllowDarkModeForWindow != nullptr);
-    m_caps.nativeControlThemes = (m_buildNumber >= 17763);
-    // DWMWA attr 20 officiel : Win11 22000+
+    // Même plage validée que Family1903Plus dans SelectPrivateApiFamily — invariant 5 :
+    // un build Windows inconnu (hors plage) ne doit recevoir aucun appel privé.
+    m_caps.nativeControlThemes = (m_buildNumber >= 17763 && m_buildNumber <= 26100);
+    // DWMWA attr 20 officiel et documenté : garanti par Microsoft sur tout Win11 22000+
+    // à venir — contrairement aux ordinaux/chaînes privés ci-dessus, volontairement non borné.
     m_caps.officialDwm = (m_buildNumber >= 22000);
 
     UpdateProcessMode(mode);
