@@ -29,6 +29,8 @@
 #include "DebugViewppLib/FileIO.h"
 #include "DebugViewppLib/Conversions.h"
 #include "CobaltFusion/scope_guard.h"
+#include "DebugViewppLib/ThemePalette.h"
+#include "DebugViewpp/ThemeState.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -830,6 +832,142 @@ BOOST_AUTO_TEST_CASE(LoadUTF16LE)
 // add test simulating MFC application behaviour (pressing pause/unpause lots of times during significant incomming messages)
 
 BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(DarkThemeTest)
+
+// --- ResolveThemeKind ---
+// NOTE: BOOST_CHECK (pas BOOST_TEST) pour les comparaisons d'enum class ci-dessous —
+// BOOST_TEST tente de logger les deux operandes via operator<<, absent sur ces enum
+// class ; BOOST_CHECK se contente de bool-convertir l'expression, sans exigence d'impression.
+BOOST_AUTO_TEST_CASE(Resolve_Auto_Light)
+{
+    ThemeEnvironment env{false, false};
+    BOOST_CHECK(ResolveThemeKind(ThemeOverride::Auto, env) == ThemeKind::Light);
+}
+BOOST_AUTO_TEST_CASE(Resolve_Auto_Dark)
+{
+    ThemeEnvironment env{false, true};
+    BOOST_CHECK(ResolveThemeKind(ThemeOverride::Auto, env) == ThemeKind::Dark);
+}
+BOOST_AUTO_TEST_CASE(Resolve_ForceDark_SystemLight)
+{
+    ThemeEnvironment env{false, false};
+    BOOST_CHECK(ResolveThemeKind(ThemeOverride::ForceDark, env) == ThemeKind::Dark);
+}
+BOOST_AUTO_TEST_CASE(Resolve_ForceLight_SystemDark)
+{
+    ThemeEnvironment env{false, true};
+    BOOST_CHECK(ResolveThemeKind(ThemeOverride::ForceLight, env) == ThemeKind::Light);
+}
+BOOST_AUTO_TEST_CASE(Resolve_HighContrast_Wins_ForceDark)
+{
+    ThemeEnvironment env{true, false};
+    BOOST_CHECK(ResolveThemeKind(ThemeOverride::ForceDark, env) == ThemeKind::HighContrast);
+}
+BOOST_AUTO_TEST_CASE(Resolve_HighContrast_Wins_ForceLight)
+{
+    ThemeEnvironment env{true, true};
+    BOOST_CHECK(ResolveThemeKind(ThemeOverride::ForceLight, env) == ThemeKind::HighContrast);
+}
+
+// --- NativeProcessMode ---
+BOOST_AUTO_TEST_CASE(NativeMode_ForceDark_AllowDark)
+{
+    ThemeEnvironment env{false, false};
+    BOOST_CHECK(ResolveNativeProcessMode(ThemeOverride::ForceDark, env) == NativeProcessMode::AllowDark);
+}
+BOOST_AUTO_TEST_CASE(NativeMode_ForceLight_Default)
+{
+    ThemeEnvironment env{false, true};
+    BOOST_CHECK(ResolveNativeProcessMode(ThemeOverride::ForceLight, env) == NativeProcessMode::Default);
+}
+BOOST_AUTO_TEST_CASE(NativeMode_HighContrast_Default)
+{
+    ThemeEnvironment env{true, true};
+    BOOST_CHECK(ResolveNativeProcessMode(ThemeOverride::ForceDark, env) == NativeProcessMode::Default);
+}
+
+// --- ParseThemeOverride ---
+BOOST_AUTO_TEST_CASE(Parse_ValidValues)
+{
+    BOOST_CHECK(ParseThemeOverride(0) == ThemeOverride::Auto);
+    BOOST_CHECK(ParseThemeOverride(1) == ThemeOverride::ForceDark);
+    BOOST_CHECK(ParseThemeOverride(2) == ThemeOverride::ForceLight);
+}
+BOOST_AUTO_TEST_CASE(Parse_InvalidFallsToAuto)
+{
+    BOOST_CHECK(ParseThemeOverride(3)           == ThemeOverride::Auto);
+    BOOST_CHECK(ParseThemeOverride(0xFFFFFFFF)  == ThemeOverride::Auto);
+}
+
+// --- ContrastRatio ---
+BOOST_AUTO_TEST_CASE(Contrast_BlackOnWhite_Is21)
+{
+    BOOST_TEST(ContrastRatio(RGB(0,0,0), RGB(255,255,255)) >= 20.9);
+}
+BOOST_AUTO_TEST_CASE(Contrast_SameColor_Is1)
+{
+    double r = ContrastRatio(RGB(128,128,128), RGB(128,128,128));
+    BOOST_TEST(r >= 0.99); BOOST_TEST(r <= 1.01);
+}
+
+// --- Dark palette contrasts ≥ 4.5:1 ---
+BOOST_AUTO_TEST_CASE(DarkPalette_AllTextPairs)
+{
+    SystemColors sys{};
+    auto p = BuildThemePalette(ThemeKind::Dark, sys);
+    constexpr double k = 4.5;
+    BOOST_TEST(ContrastRatio(p.text,              p.windowBackground)        >= k);
+    BOOST_TEST(ContrastRatio(p.selectionText,     p.selectionBackground)     >= k);
+    BOOST_TEST(ContrastRatio(p.findText,          p.findBackground)          >= k);
+    BOOST_TEST(ContrastRatio(p.dragSelectionText, p.dragSelectionBackground) >= k);
+    BOOST_TEST(ContrastRatio(p.quickFilterText,   p.quickFilterBackground)   >= k);
+    BOOST_TEST(ContrastRatio(p.regexErrorText,    p.regexErrorBackground)    >= k);
+}
+BOOST_AUTO_TEST_CASE(DarkPalette_Separator_3to1)
+{
+    SystemColors sys{};
+    auto p = BuildThemePalette(ThemeKind::Dark, sys);
+    BOOST_TEST(ContrastRatio(p.separator, p.windowBackground) >= 3.0);
+}
+
+// --- Light palette contrasts ---
+BOOST_AUTO_TEST_CASE(LightPalette_HardcodedPairs)
+{
+    SystemColors sys{};
+    auto p = BuildThemePalette(ThemeKind::Light, sys);
+    constexpr double k = 4.5;
+    BOOST_TEST(ContrastRatio(p.findText,          p.findBackground)          >= k);
+    BOOST_TEST(ContrastRatio(p.dragSelectionText, p.dragSelectionBackground) >= k);
+    BOOST_TEST(ContrastRatio(p.quickFilterText,   p.quickFilterBackground)   >= k);
+    BOOST_TEST(ContrastRatio(p.regexErrorText,    p.regexErrorBackground)    >= k);
+}
+
+// --- HighContrast palette uses SystemColors ---
+BOOST_AUTO_TEST_CASE(HCPalette_UsesInjectedColors)
+{
+    SystemColors sys{};
+    sys.highlight     = RGB(0, 0, 200);
+    sys.highlightText = RGB(255, 255, 0);
+    sys.window        = RGB(0, 0, 0);
+    auto p = BuildThemePalette(ThemeKind::HighContrast, sys);
+    BOOST_TEST(p.windowBackground == sys.window);
+    BOOST_TEST(p.findBackground   == sys.highlight);
+    BOOST_TEST(p.findText         == sys.highlightText);
+    BOOST_TEST(p.regexErrorBackground == sys.highlight);
+}
+
+// --- BuildThemePalette determinism ---
+BOOST_AUTO_TEST_CASE(BuildThemePalette_IsDeterministic)
+{
+    SystemColors sys{};
+    auto p1 = BuildThemePalette(ThemeKind::Dark, sys);
+    auto p2 = BuildThemePalette(ThemeKind::Dark, sys);
+    BOOST_TEST(p1.windowBackground == p2.windowBackground);
+    BOOST_TEST(p1.text             == p2.text);
+}
+
+BOOST_AUTO_TEST_SUITE_END() // DarkThemeTest
 
 } // namespace debugviewpp
 } // namespace fusion

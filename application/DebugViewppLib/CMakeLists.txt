@@ -34,6 +34,7 @@ add_library(${PROJECT_NAME}
     SocketReader.cpp
     SourceType.cpp
     TestSource.cpp
+    ThemePalette.cpp
     TimelineDC.cpp
     VectorLineBuffer.cpp
 )

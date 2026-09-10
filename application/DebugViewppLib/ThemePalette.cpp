@@ -1,0 +1,88 @@
+#include "DebugViewppLib/ThemePalette.h"
+#include <cmath>
+#include <algorithm>
+
+namespace fusion {
+namespace debugviewpp {
+
+// ReadSystemColors() est implementee dans Colors.cpp (Task 2), pas ici : ce fichier
+// ne fait aucun appel Win32, ce qui le rend testable sans mock (voir Task 1 tests).
+
+ThemePalette BuildThemePalette(ThemeKind kind, const SystemColors& s)
+{
+    ThemePalette p;
+    if (kind == ThemeKind::HighContrast)
+    {
+        p.windowBackground        = s.window;
+        p.text                    = s.windowText;
+        p.selectionBackground     = s.highlight;
+        p.selectionText           = s.highlightText;
+        p.findBackground          = s.highlight;
+        p.findText                = s.highlightText;
+        p.dragSelectionBackground  = s.highlight;
+        p.dragSelectionText        = s.highlightText;
+        p.quickFilterBackground   = s.highlight;
+        p.quickFilterText         = s.highlightText;
+        p.regexErrorBackground    = s.highlight;
+        p.regexErrorText          = s.highlightText;
+        // Séparateur : 3:1 minimum avec window
+        p.separator               = s.buttonShadow;
+    }
+    else if (kind == ThemeKind::Dark)
+    {
+        p.windowBackground        = RGB( 30,  30,  30);
+        p.text                    = RGB(220, 220, 220);
+        p.selectionBackground     = RGB( 40,  80, 140); // ~5.84:1 avec RGB(220,220,220)
+        p.selectionText           = RGB(220, 220, 220);
+        p.findBackground          = RGB(160, 140,   0); // texte noir ~4.8:1
+        p.findText                = RGB( 10,  10,  10);
+        p.dragSelectionBackground  = RGB( 30, 100, 145); // ~6.4:1 avec blanc pur
+        p.dragSelectionText        = RGB(255, 255, 255);
+        p.quickFilterBackground   = RGB( 30, 100,  30); // ~5.4:1 avec blanc
+        p.quickFilterText         = RGB(220, 220, 220);
+        p.regexErrorBackground    = RGB(255, 100, 100); // ~6.84:1 avec texte noir
+        p.regexErrorText          = RGB( 10,  10,  10);
+        p.separator               = RGB(110, 110, 110); // >3:1 avec RGB(30,30,30)
+    }
+    else // Light
+    {
+        p.windowBackground        = s.window;
+        p.text                    = s.windowText;
+        p.selectionBackground     = s.highlight;
+        p.selectionText           = s.highlightText;
+        p.findBackground          = RGB(255, 255,  55);
+        p.findText                = RGB(  0,   0,   0);
+        p.dragSelectionBackground  = RGB(128, 255, 255);
+        p.dragSelectionText        = RGB(  0,   0,   0);
+        p.quickFilterBackground   = RGB(144, 238, 144);
+        p.quickFilterText         = RGB(  0,   0,   0);
+        p.regexErrorBackground    = RGB(255, 100, 100);
+        p.regexErrorText          = RGB( 10,  10,  10);
+        p.separator               = RGB(208, 212, 208);
+    }
+    return p;
+}
+
+static double LinearizeChannel(BYTE c)
+{
+    double s = c / 255.0;
+    return (s <= 0.04045) ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+}
+
+static double RelativeLuminance(COLORREF color)
+{
+    return 0.2126 * LinearizeChannel(GetRValue(color))
+         + 0.7152 * LinearizeChannel(GetGValue(color))
+         + 0.0722 * LinearizeChannel(GetBValue(color));
+}
+
+double ContrastRatio(COLORREF fg, COLORREF bg)
+{
+    double L1 = RelativeLuminance(fg);
+    double L2 = RelativeLuminance(bg);
+    if (L1 < L2) std::swap(L1, L2);
+    return (L1 + 0.05) / (L2 + 0.05);
+}
+
+} // namespace debugviewpp
+} // namespace fusion

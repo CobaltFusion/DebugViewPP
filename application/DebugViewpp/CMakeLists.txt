@@ -27,6 +27,7 @@ add_executable(Debugviewpp
     RunDlg.cpp
     SourceDlg.cpp
     SourcesDlg.cpp
+    ThemeState.cpp
     DebugView++.rc
  )
 

@@ -1,6 +1,9 @@
 project(DebugviewppTest)
 
-add_executable(${PROJECT_NAME} DebugView++Test.cpp)
+add_executable(${PROJECT_NAME}
+    DebugView++Test.cpp
+    ../DebugViewpp/ThemeState.cpp
+)
 
 target_link_libraries(${PROJECT_NAME}
 PRIVATE
