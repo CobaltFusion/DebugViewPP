@@ -29,6 +29,7 @@ add_executable(Debugviewpp
     SourcesDlg.cpp
     ThemeState.cpp
     DarkModeCompatibility.cpp
+    ThemeManager.cpp
     DebugView++.rc
  )
 
