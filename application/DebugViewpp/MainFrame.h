@@ -36,6 +36,8 @@ using ATL::CString;
 #include "FilterBar.h"
 #include "RunDlg.h"
 #include "LogView.h"
+#include "ThemeManager.h"
+#include "ThemeMessages.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -88,6 +90,9 @@ public:
         UPDATE_ELEMENT(ID_VIEW_PANE, UPDUI_STATUSBAR)
         UPDATE_ELEMENT(ID_LOGFILE_PANE, UPDUI_STATUSBAR)
         UPDATE_ELEMENT(ID_MEMORY_PANE, UPDUI_STATUSBAR)
+        UPDATE_ELEMENT(ID_OPTIONS_THEME_AUTO,  UPDUI_MENUPOPUP)
+        UPDATE_ELEMENT(ID_OPTIONS_THEME_DARK,  UPDUI_MENUPOPUP)
+        UPDATE_ELEMENT(ID_OPTIONS_THEME_LIGHT, UPDUI_MENUPOPUP)
     END_UPDATE_UI_MAP()
 
     void SetLogging();
@@ -108,6 +113,10 @@ public:
     // restored from the registry when creating it.
     int GetShowCommand() const { return m_showCmd; }
 
+    // Persistance theme — appelable depuis DebugView++.cpp avant CMainFrame::CreateEx
+    ThemeOverride LoadThemeOverride() const;
+    void SaveThemeOverride(ThemeOverride value);
+
 private:
     enum
     {
@@ -126,6 +135,7 @@ private:
     void OnException(const std::exception& ex);
     LRESULT OnCreate(const CREATESTRUCT* pCreate);
     void OnClose();
+    void OnDestroy();
     LRESULT OnQueryEndSession(WPARAM wParam, LPARAM lParam);
     LRESULT OnEndSession(WPARAM wParam, LPARAM lParam);
     bool OnUpdate();
@@ -184,6 +194,17 @@ private:
     void OnProcessPrefix(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnHide(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnAlwaysOnTop(UINT uNotifyCode, int nID, CWindow wndCtl);
+
+    // Thème
+    void OnOptionsThemeAuto (UINT uNotifyCode, int nID, CWindow wndCtl);
+    void OnOptionsThemeDark (UINT uNotifyCode, int nID, CWindow wndCtl);
+    void OnOptionsThemeLight(UINT uNotifyCode, int nID, CWindow wndCtl);
+    void OnSettingChange(UINT uFlags, LPCTSTR lpszSection);
+    void OnThemeChanged();
+    void OnSysColorChange();
+    void OnActivateApp(BOOL fActivate, DWORD dwThreadId);
+    LRESULT OnThemeRefresh(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
+
     void OnLogClear(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogCrop(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogPause(UINT uNotifyCode, int nID, CWindow wndCtl);

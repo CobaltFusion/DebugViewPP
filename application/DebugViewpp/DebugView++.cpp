@@ -178,6 +178,9 @@ int Main(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPWSTR /*lpstrCmdLine
         }
     }
 
+    ThemeOverride loadedOverride = wndMain.LoadThemeOverride();
+    ThemeManager::Get().InitializeBeforeMainWindowCreate(loadedOverride);
+
     if (wndMain.CreateEx() == nullptr)
     {
         Win32::ThrowLastError(L"Main window creation failed!");

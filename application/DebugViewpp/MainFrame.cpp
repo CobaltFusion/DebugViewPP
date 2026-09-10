@@ -158,6 +158,15 @@ BEGIN_MSG_MAP2(CMainFrame)
     NOTIFY_CODE_HANDLER_EX(CTCN_SELCHANGE, OnChangeTab)
     NOTIFY_CODE_HANDLER_EX(CTCN_CLOSE, OnCloseTab)
     NOTIFY_CODE_HANDLER_EX(CTCN_DELETEITEM, OnDeleteTab)
+    COMMAND_ID_HANDLER_EX(ID_OPTIONS_THEME_AUTO,  OnOptionsThemeAuto)
+    COMMAND_ID_HANDLER_EX(ID_OPTIONS_THEME_DARK,  OnOptionsThemeDark)
+    COMMAND_ID_HANDLER_EX(ID_OPTIONS_THEME_LIGHT, OnOptionsThemeLight)
+    MSG_WM_DESTROY(OnDestroy)
+    MSG_WM_SETTINGCHANGE(OnSettingChange)
+    MSG_WM_THEMECHANGED(OnThemeChanged)
+    MSG_WM_SYSCOLORCHANGE(OnSysColorChange)
+    MSG_WM_ACTIVATEAPP(OnActivateApp)
+    MESSAGE_HANDLER(WM_APP_THEME_REFRESH, OnThemeRefresh)
 
     if (uMsg == EM_REPLACESEL)
     {
@@ -289,6 +298,8 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     AddFilterView(L"View");
     // Tab control always visible — do NOT call HideTabControl()
 
+    ThemeManager::Get().Attach(m_hWnd);
+
     SetLogFont();
     LoadSettings();
 
@@ -320,6 +331,13 @@ void CMainFrame::OnClose()
         Shell_NotifyIcon(NIM_DELETE, &m_notifyIconData);
         m_notifyIconData.cbSize = 0;
     }
+}
+
+void CMainFrame::OnDestroy()
+{
+    ThemeManager::Get().Detach(m_hWnd);
+    // Conserver le traitement WTL de base (CTabbedFrameImpl::OnDestroy detruit la tab window)
+    SetMsgHandled(FALSE);
 }
 
 LRESULT CMainFrame::OnQueryEndSession(WPARAM /*unused*/, LPARAM /*unused*/)
@@ -369,6 +387,11 @@ void CMainFrame::UpdateUI()
     UIEnable(ID_LOG_KERNEL_PASSTHROUGH, !!m_pKernelReader);
     UISetCheck(ID_LOG_KERNEL_VERBOSE, m_verboseKernelMessage);
     UISetCheck(ID_LOG_KERNEL_PASSTHROUGH, m_passthroughMode);
+
+    auto ov = ThemeManager::Get().GetOverride();
+    UISetCheck(ID_OPTIONS_THEME_AUTO,  ov == ThemeOverride::Auto);
+    UISetCheck(ID_OPTIONS_THEME_DARK,  ov == ThemeOverride::ForceDark);
+    UISetCheck(ID_OPTIONS_THEME_LIGHT, ov == ThemeOverride::ForceLight);
 }
 
 std::wstring FormatDateTime(const SYSTEMTIME& systemTime)
@@ -913,6 +936,22 @@ void CMainFrame::SaveSettings()
     {
         regColors.SetDWORDValue(WStr(wstringbuilder() << L"Color" << i), colors[i]);
     }
+}
+
+ThemeOverride CMainFrame::LoadThemeOverride() const
+{
+    DWORD raw = 0;
+    CRegKey reg;
+    if (reg.Open(HKEY_CURRENT_USER, RegistryPath, KEY_READ) == ERROR_SUCCESS)
+        reg.QueryDWORDValue(L"DarkModeOverride", raw);
+    return ParseThemeOverride(raw);
+}
+
+void CMainFrame::SaveThemeOverride(ThemeOverride value)
+{
+    CRegKey reg;
+    if (reg.Create(HKEY_CURRENT_USER, RegistryPath) == ERROR_SUCCESS)
+        reg.SetDWORDValue(L"DarkModeOverride", static_cast<DWORD>(value));
 }
 
 void CMainFrame::FindNext(const std::wstring& text)
@@ -1505,6 +1544,105 @@ void CMainFrame::SetAlwaysOnTop(bool value)
 void CMainFrame::OnAlwaysOnTop(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
     SetAlwaysOnTop(!GetAlwaysOnTop());
+}
+
+void CMainFrame::OnOptionsThemeAuto(UINT, int, CWindow)
+{
+    ThemeManager::Get().SetOverride(ThemeOverride::Auto);
+    SaveThemeOverride(ThemeOverride::Auto);
+}
+
+void CMainFrame::OnOptionsThemeDark(UINT, int, CWindow)
+{
+    ThemeManager::Get().SetOverride(ThemeOverride::ForceDark);
+    SaveThemeOverride(ThemeOverride::ForceDark);
+}
+
+void CMainFrame::OnOptionsThemeLight(UINT, int, CWindow)
+{
+    ThemeManager::Get().SetOverride(ThemeOverride::ForceLight);
+    SaveThemeOverride(ThemeOverride::ForceLight);
+}
+
+void CMainFrame::OnSettingChange(UINT uFlags, LPCTSTR lpszSection)
+{
+    bool isHCChange = (uFlags == SPI_SETHIGHCONTRAST);
+    bool isExplicitTheme = (lpszSection != nullptr)
+        && ((wcscmp(lpszSection, L"ImmersiveColorSet") == 0)
+         || (wcscmp(lpszSection, L"WindowsThemeElement") == 0));
+
+    ThemeRefreshReason reason = isHCChange
+        ? ThemeRefreshReason::HighContrastChanged
+        : isExplicitTheme
+            ? ThemeRefreshReason::SystemThemeChanged
+            : ThemeRefreshReason::None; // nullptr et autres : pas de refresh inutile
+
+    if (reason != ThemeRefreshReason::None)
+        ThemeManager::Get().RequestRefresh(reason);
+    // Conserver le traitement WTL de base
+    SetMsgHandled(FALSE);
+}
+
+void CMainFrame::OnThemeChanged()
+{
+    ThemeManager::Get().RequestRefresh(ThemeRefreshReason::NativeThemeChanged);
+    SetMsgHandled(FALSE);
+}
+
+void CMainFrame::OnSysColorChange()
+{
+    ThemeManager::Get().RequestRefresh(ThemeRefreshReason::SystemColorsChanged);
+    // Transmettre aux contrôles communs (après vérification IsWindow) — Windows ne
+    // transmet WM_SYSCOLORCHANGE qu'aux fenetres de haut niveau, chaque controle
+    // commun enfant doit le recevoir explicitement.
+    for (int i = 0; i < GetViewCount(); ++i)
+        if (GetView(i).IsWindow()) GetView(i).SendMessage(WM_SYSCOLORCHANGE);
+    if (m_filterBar.IsWindow()) m_filterBar.SendMessage(WM_SYSCOLORCHANGE);
+    if (m_findDlg.IsWindow())   m_findDlg.SendMessage(WM_SYSCOLORCHANGE);
+    if (m_cmdBar.IsWindow())    m_cmdBar.SendMessage(WM_SYSCOLORCHANGE);
+    if (m_statusBar.IsWindow()) m_statusBar.SendMessage(WM_SYSCOLORCHANGE);
+    if (GetTabCtrl().IsWindow()) GetTabCtrl().SendMessage(WM_SYSCOLORCHANGE);
+    SetMsgHandled(FALSE);
+}
+
+void CMainFrame::OnActivateApp(BOOL fActivate, DWORD)
+{
+    if (fActivate)
+        ThemeManager::Get().RequestRefresh(ThemeRefreshReason::ActivationProbe);
+    SetMsgHandled(FALSE);
+}
+
+LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
+{
+    bHandled = TRUE;
+
+    // ConsumeRefresh a deja : relu l'env, resolu ThemeKind, reconstruit la palette si
+    // necessaire, mis a jour DWM et le mode processus. Renvoie false si rien de visible
+    // n'a change (ex. ActivationProbe sur un simple alt-tab sans changement systeme) :
+    // on evite alors un refresh complet + redraw synchrone inutiles a chaque focus.
+    if (!ThemeManager::Get().ConsumeRefresh())
+        return 0;
+
+    // Toutes les vues — actives et inactives
+    for (int i = 0; i < GetViewCount(); ++i)
+        if (GetView(i).IsWindow()) GetView(i).RefreshThemeResources();
+
+    // FilterBar
+    if (m_filterBar.IsWindow())
+        m_filterBar.RefreshThemeResources();
+
+    // FindDlg
+    if (m_findDlg.IsWindow())
+        m_findDlg.RefreshThemeResources();
+
+    // Non-client area et enfants (RDW_FRAME pour la barre de titre). Pas de
+    // RDW_UPDATENOW : un repaint synchrone immediat de toute la hierarchie (avec une
+    // LogView potentiellement tres grande) risque un gel visible ; RDW_INVALIDATE
+    // laisse la boucle de messages repeindre normalement.
+    RedrawWindow(nullptr, nullptr,
+        RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN);
+
+    return 0;
 }
 
 bool CMainFrame::IsPaused() const
