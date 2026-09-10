@@ -30,5 +30,19 @@ ThemeOverride ParseThemeOverride(std::uint32_t rawValue) noexcept
     }
 }
 
+ThemeRefreshDecision ResolveThemeRefresh(ThemeOverride pref, ThemeKind currentKind,
+    const ThemeEnvironment& env, ThemeRefreshReason reasons) noexcept
+{
+    ThemeKind newKind = ResolveThemeKind(pref, env);
+    NativeProcessMode newMode = ResolveNativeProcessMode(pref, env);
+
+    bool needsPalette = (newKind != currentKind)
+        || HasFlag(reasons, ThemeRefreshReason::SystemColorsChanged)
+        || HasFlag(reasons, ThemeRefreshReason::HighContrastChanged)
+        || HasFlag(reasons, ThemeRefreshReason::Initialization);
+
+    return { newKind, newMode, needsPalette };
+}
+
 } // namespace debugviewpp
 } // namespace fusion

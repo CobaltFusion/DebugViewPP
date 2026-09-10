@@ -869,6 +869,11 @@ BOOST_AUTO_TEST_CASE(Resolve_HighContrast_Wins_ForceLight)
     ThemeEnvironment env{true, true};
     BOOST_CHECK(ResolveThemeKind(ThemeOverride::ForceLight, env) == ThemeKind::HighContrast);
 }
+BOOST_AUTO_TEST_CASE(Resolve_HighContrast_Wins_Auto)
+{
+    ThemeEnvironment env{true, false};
+    BOOST_CHECK(ResolveThemeKind(ThemeOverride::Auto, env) == ThemeKind::HighContrast);
+}
 
 // --- NativeProcessMode ---
 BOOST_AUTO_TEST_CASE(NativeMode_ForceDark_AllowDark)
@@ -886,6 +891,16 @@ BOOST_AUTO_TEST_CASE(NativeMode_HighContrast_Default)
     ThemeEnvironment env{true, true};
     BOOST_CHECK(ResolveNativeProcessMode(ThemeOverride::ForceDark, env) == NativeProcessMode::Default);
 }
+BOOST_AUTO_TEST_CASE(NativeMode_Auto_HighContrast_Default)
+{
+    ThemeEnvironment env{true, false};
+    BOOST_CHECK(ResolveNativeProcessMode(ThemeOverride::Auto, env) == NativeProcessMode::Default);
+}
+BOOST_AUTO_TEST_CASE(NativeMode_ForceLight_HighContrast_Default)
+{
+    ThemeEnvironment env{true, true};
+    BOOST_CHECK(ResolveNativeProcessMode(ThemeOverride::ForceLight, env) == NativeProcessMode::Default);
+}
 
 // --- ParseThemeOverride ---
 BOOST_AUTO_TEST_CASE(Parse_ValidValues)
@@ -898,6 +913,39 @@ BOOST_AUTO_TEST_CASE(Parse_InvalidFallsToAuto)
 {
     BOOST_CHECK(ParseThemeOverride(3)           == ThemeOverride::Auto);
     BOOST_CHECK(ParseThemeOverride(0xFFFFFFFF)  == ThemeOverride::Auto);
+}
+
+// --- ResolveThemeRefresh (logique de décision partagée par ThemeManager::RequestRefresh
+// et ThemeManager::ConsumeRefresh — extraite en fonction pure pour être testable ici) ---
+BOOST_AUTO_TEST_CASE(RefreshDecision_NoOp_WhenNothingChanges)
+{
+    ThemeEnvironment env{false, false}; // Auto, système clair
+    auto decision = ResolveThemeRefresh(ThemeOverride::Auto, ThemeKind::Light, env, ThemeRefreshReason::UserOverrideChanged);
+    BOOST_CHECK(decision.kind == ThemeKind::Light);
+    BOOST_TEST(!decision.needsPalette);
+}
+BOOST_AUTO_TEST_CASE(RefreshDecision_SystemColorsChanged_ForcesPaletteEvenIfKindUnchanged)
+{
+    ThemeEnvironment env{false, false};
+    // Le kind courant correspond déjà au kind résolu : seul le flag SystemColorsChanged
+    // doit forcer needsPalette=true (comportement préservé tel quel, pas "corrigé").
+    auto decision = ResolveThemeRefresh(ThemeOverride::Auto, ThemeKind::Light, env, ThemeRefreshReason::SystemColorsChanged);
+    BOOST_CHECK(decision.kind == ThemeKind::Light);
+    BOOST_TEST(decision.needsPalette);
+}
+BOOST_AUTO_TEST_CASE(RefreshDecision_HighContrast_TransitionBackToForceDark)
+{
+    // HC s'active : gagne sur la préférence ForceDark
+    ThemeEnvironment hcOn{true, false};
+    auto decisionOn = ResolveThemeRefresh(ThemeOverride::ForceDark, ThemeKind::Light, hcOn, ThemeRefreshReason::HighContrastChanged);
+    BOOST_CHECK(decisionOn.kind == ThemeKind::HighContrast);
+
+    // HC se désactive : retour à la cible de ForceDark — la préférence elle-même n'a
+    // jamais été mutée par cette fonction (passée par valeur à chaque appel).
+    ThemeEnvironment hcOff{false, false};
+    auto decisionOff = ResolveThemeRefresh(ThemeOverride::ForceDark, decisionOn.kind, hcOff, ThemeRefreshReason::HighContrastChanged);
+    BOOST_CHECK(decisionOff.kind == ThemeKind::Dark);
+    BOOST_TEST(decisionOff.needsPalette);
 }
 
 // --- ContrastRatio ---

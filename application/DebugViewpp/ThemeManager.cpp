@@ -1,7 +1,6 @@
 // application/DebugViewpp/ThemeManager.cpp
 #include "ThemeManager.h"
 #include "DebugViewppLib/Colors.h"
-#include <dwmapi.h>
 
 namespace fusion {
 namespace debugviewpp {
@@ -86,17 +85,11 @@ void ThemeManager::RequestRefresh(ThemeRefreshReason reasons)
     if (!m_mainHwnd)
     {
         m_environment = ReadEnvironment();
-        ThemeKind newKind = ResolveThemeKind(m_preference, m_environment);
-        NativeProcessMode newMode = ResolveNativeProcessMode(m_preference, m_environment);
+        ThemeRefreshDecision decision = ResolveThemeRefresh(m_preference, m_kind, m_environment, reasons);
 
-        bool needsPalette = (newKind != m_kind)
-            || HasFlag(reasons, ThemeRefreshReason::SystemColorsChanged)
-            || HasFlag(reasons, ThemeRefreshReason::HighContrastChanged)
-            || HasFlag(reasons, ThemeRefreshReason::Initialization);
-
-        if (newMode != m_processMode) { m_processMode = newMode; m_compat.UpdateProcessMode(newMode); }
-        m_kind = newKind;
-        if (needsPalette) Colors::Refresh(m_kind);
+        if (decision.mode != m_processMode) { m_processMode = decision.mode; m_compat.UpdateProcessMode(decision.mode); }
+        m_kind = decision.kind;
+        if (decision.needsPalette) Colors::Refresh(m_kind);
         m_pendingReasons = ThemeRefreshReason::None;
         return;
     }
@@ -122,24 +115,18 @@ bool ThemeManager::ConsumeRefresh()
 
     // Resoudre le nouvel etat
     m_environment = ReadEnvironment();
-    ThemeKind newKind     = ResolveThemeKind(m_preference, m_environment);
-    NativeProcessMode newMode = ResolveNativeProcessMode(m_preference, m_environment);
+    ThemeRefreshDecision decision = ResolveThemeRefresh(m_preference, m_kind, m_environment, consumed);
 
-    bool needsPalette = (newKind != m_kind)
-        || HasFlag(consumed, ThemeRefreshReason::SystemColorsChanged)
-        || HasFlag(consumed, ThemeRefreshReason::HighContrastChanged)
-        || HasFlag(consumed, ThemeRefreshReason::Initialization);
-
-    bool processModeChanged = (newMode != m_processMode);
+    bool processModeChanged = (decision.mode != m_processMode);
     if (processModeChanged)
     {
-        m_processMode = newMode;
-        m_compat.UpdateProcessMode(newMode);
+        m_processMode = decision.mode;
+        m_compat.UpdateProcessMode(decision.mode);
     }
-    m_kind = newKind;
-    if (needsPalette) Colors::Refresh(m_kind);
+    m_kind = decision.kind;
+    if (decision.needsPalette) Colors::Refresh(m_kind);
 
-    bool changed = needsPalette || processModeChanged;
+    bool changed = decision.needsPalette || processModeChanged;
     if (changed && m_mainHwnd && IsWindow(m_mainHwnd))
         m_compat.SetTitleBarDark(m_mainHwnd, m_kind == ThemeKind::Dark);
 

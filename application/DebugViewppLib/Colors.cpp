@@ -16,7 +16,10 @@ namespace Colors {
 
 extern const COLORREF Auto = 0x80808080;
 
-// Palette courante — initialisée Light (valides avant tout Refresh)
+// Palette courante — initialisée Light (valides avant tout Refresh). Thread UI uniquement :
+// lue et écrite depuis le thread UI (Refresh() est appelé par ThemeManager, jamais depuis le
+// thread d'écoute de LogSources) — ne pas y accéder depuis un thread d'arrière-plan sans
+// ajouter une synchronisation.
 static ThemePalette s_current;
 
 SystemColors ReadSystemColors()

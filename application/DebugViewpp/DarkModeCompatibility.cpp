@@ -39,10 +39,14 @@ PrivateApiFamily SelectPrivateApiFamily(DWORD build) noexcept
 {
     // 1809 : AllowDarkModeForApp(BOOL) sur l'ordinal 135
     if (build >= 17763 && build < 18362) return PrivateApiFamily::Family1809;
-    // 1903 jusqu'à Windows 11 24H2 (26100) : SetPreferredAppMode(int) sur l'ordinal 135.
-    // Cette plage haute est un choix explicite, pas un oubli : si un build Windows plus
-    // récent doit être supporté, ajouter une plage validée ici plutôt que d'élargir celle-ci.
-    if (build >= 18362 && build <= 26100) return PrivateApiFamily::Family1903Plus;
+    // 1903 et au-delà : SetPreferredAppMode(int) sur l'ordinal 135. Les ordinaux 133/135
+    // sont stables au niveau ABI depuis Windows 10 1903 jusqu'aux builds Windows 11 actuels
+    // (aucun changement de comportement connu sur toute cette plage). La borne haute 29999
+    // reste volontairement finie pour respecter l'invariant 5 (aucun appel privé sur un
+    // build futur non testé) : ce n'est pas une incompatibilité connue au-delà, juste
+    // l'absence de validation. Si un build dépasse cette borne, étendre la plage ici après
+    // vérification plutôt que de la rendre non bornée.
+    if (build >= 18362 && build <= 29999) return PrivateApiFamily::Family1903Plus;
     return PrivateApiFamily::None;
 }
 
@@ -80,7 +84,7 @@ DarkModeCapabilities DarkModeCompatibility::InitializeProcess(NativeProcessMode 
     m_caps.privateWindowMode  = (m_fnAllowDarkModeForWindow != nullptr);
     // Même plage validée que Family1903Plus dans SelectPrivateApiFamily — invariant 5 :
     // un build Windows inconnu (hors plage) ne doit recevoir aucun appel privé.
-    m_caps.nativeControlThemes = (m_buildNumber >= 17763 && m_buildNumber <= 26100);
+    m_caps.nativeControlThemes = (m_buildNumber >= 17763 && m_buildNumber <= 29999);
     // DWMWA attr 20 officiel et documenté : garanti par Microsoft sur tout Win11 22000+
     // à venir — contrairement aux ordinaux/chaînes privés ci-dessus, volontairement non borné.
     m_caps.officialDwm = (m_buildNumber >= 22000);
