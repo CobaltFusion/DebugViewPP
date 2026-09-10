@@ -46,8 +46,8 @@ COLORREF WindowBackground()      { return s_current.windowBackground; }
 COLORREF Text()                  { return s_current.text; }
 COLORREF SelectionBackground()   { return s_current.selectionBackground; }
 COLORREF SelectionText()         { return s_current.selectionText; }
-COLORREF FindBackground()        { return s_current.findBackground; }
-COLORREF FindText()              { return s_current.findText; }
+COLORREF FindHighlightBackground() { return s_current.findBackground; }
+COLORREF FindHighlightText()       { return s_current.findText; }
 COLORREF DragSelectionBackground() { return s_current.dragSelectionBackground; }
 COLORREF DragSelectionText()     { return s_current.dragSelectionText; }
 COLORREF QuickFilterBackground() { return s_current.quickFilterBackground; }

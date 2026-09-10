@@ -865,7 +865,7 @@ std::vector<Highlight> CLogView::GetHighlights(std::wstring_view text) const
         }
     }
 
-    InsertHighlight(highlights, text, m_highlightText, TextColor(Colors::FindBackground(), Colors::FindText()));
+    InsertHighlight(highlights, text, m_highlightText, TextColor(Colors::FindHighlightBackground(), Colors::FindHighlightText()));
 
     return highlights;
 }

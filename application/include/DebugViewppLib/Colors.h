@@ -7,14 +7,6 @@
 #include "windows.h"
 #include "DebugViewppLib/ThemePalette.h"  // ThemeKind + ThemePalette
 
-// commdlg.h (pulled in transitively by ATL/WTL headers such as atldlgs.h in GUI
-// translation units) #defines FindText to FindTextA/FindTextW. Undefine it here so
-// Colors::FindText() below is never silently rewritten to Colors::FindTextW() by
-// the preprocessor, which would otherwise fail to link against DebugViewppLib.
-#ifdef FindText
-#undef FindText
-#endif
-
 namespace fusion {
 namespace debugviewpp {
 
@@ -27,8 +19,8 @@ COLORREF WindowBackground();
 COLORREF Text();
 COLORREF SelectionBackground();
 COLORREF SelectionText();
-COLORREF FindBackground();
-COLORREF FindText();
+COLORREF FindHighlightBackground();
+COLORREF FindHighlightText();
 COLORREF DragSelectionBackground();
 COLORREF DragSelectionText();
 COLORREF QuickFilterBackground();
