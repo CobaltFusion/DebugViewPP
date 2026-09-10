@@ -28,6 +28,7 @@ add_executable(Debugviewpp
     SourceDlg.cpp
     SourcesDlg.cpp
     ThemeState.cpp
+    DarkModeCompatibility.cpp
     DebugView++.rc
  )
 
@@ -45,6 +46,8 @@ PRIVATE
     dv::indexedstorage
     dv::library
     dv::win32
+    dwmapi
+    uxtheme
 )
 
 install(TARGETS Debugviewpp DESTINATION bin)
