@@ -119,7 +119,7 @@ void DarkModeCompatibility::ApplyToControl(HWND hwnd, NativeControlRole role, Th
     // AllowDarkModeForWindow — rôles qui le supportent
     if (m_fnAllowDarkModeForWindow &&
         (role == NativeControlRole::ListView || role == NativeControlRole::Header ||
-         role == NativeControlRole::Edit))
+         role == NativeControlRole::Edit || role == NativeControlRole::Button))
     {
         m_fnAllowDarkModeForWindow(hwnd, dark ? TRUE : FALSE);
     }
@@ -133,6 +133,7 @@ void DarkModeCompatibility::ApplyToControl(HWND hwnd, NativeControlRole role, Th
         case NativeControlRole::ListView:
         case NativeControlRole::Header:
         case NativeControlRole::Edit:
+        case NativeControlRole::Button:
             themeName = L"DarkMode_Explorer";
             break;
         default:
@@ -140,7 +141,10 @@ void DarkModeCompatibility::ApplyToControl(HWND hwnd, NativeControlRole role, Th
             return;
         }
     }
-    // nullptr en clair ou rôle non supporté = restauration du thème par défaut
+    // En mode clair, themeName reste nullptr : SetWindowTheme retire
+    // l'association précédemment appliquée.
+    // En mode sombre, les rôles non pris en charge quittent la fonction
+    // sans modifier leur association de thème (default: return; ci-dessus).
     SetWindowTheme(hwnd, themeName, nullptr);
 }
 

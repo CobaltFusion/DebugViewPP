@@ -62,8 +62,14 @@ void CFindDlg::RefreshThemeResources()
     RecreateThemeBrush();
     ThemeKind kind = ThemeManager::Get().Kind();
     HWND hEdit = GetDlgItem(IDC_TEXT);
-    if (hEdit)
+    if (::IsWindow(hEdit))
         ThemeManager::Get().Compat().ApplyToControl(hEdit, NativeControlRole::Edit, kind);
+    for (int id : { IDC_FIND_CLEAR, IDC_NEXT, IDC_PREVIOUS })
+    {
+        HWND hBtn = GetDlgItem(id);
+        if (::IsWindow(hBtn))
+            ThemeManager::Get().Compat().ApplyToControl(hBtn, NativeControlRole::Button, kind);
+    }
     Invalidate();
 }
 

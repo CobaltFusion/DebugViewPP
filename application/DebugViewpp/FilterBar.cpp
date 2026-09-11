@@ -74,8 +74,15 @@ void CFilterBar::RefreshThemeResources()
     RecreateThemeBrush();
     ThemeKind kind = ThemeManager::Get().Kind();
     HWND hEdit = GetDlgItem(IDC_QUICKFILTER_TEXT);
-    if (hEdit)
+    if (::IsWindow(hEdit))
         ThemeManager::Get().Compat().ApplyToControl(hEdit, NativeControlRole::Edit, kind);
+    for (int id : { IDC_QUICKFILTER_CLEAR, IDC_QUICKFILTER_EXCL, IDC_QUICKFILTER_HIGHLIGHT,
+                    IDC_QUICKFILTER_TOKEN, IDC_QUICKFILTER_TRACK, IDC_QUICKFILTER_STOP })
+    {
+        HWND hBtn = GetDlgItem(id);
+        if (::IsWindow(hBtn))
+            ThemeManager::Get().Compat().ApplyToControl(hBtn, NativeControlRole::Button, kind);
+    }
     Invalidate();
 }
 
