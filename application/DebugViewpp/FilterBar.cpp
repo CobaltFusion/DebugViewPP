@@ -86,6 +86,19 @@ void CFilterBar::RefreshThemeResources()
     Invalidate();
 }
 
+BOOL CFilterBar::OnEraseBkgnd(CDCHandle dc)
+{
+    if (!ThemeManager::Get().IsDark() || !m_darkBrush)
+    {
+        SetMsgHandled(FALSE);
+        return FALSE; // laisse le traitement système par défaut peindre le fond clair
+    }
+    CRect rc;
+    GetClientRect(&rc);
+    dc.FillRect(&rc, m_darkBrush);
+    return TRUE;
+}
+
 QuickFilterState CFilterBar::GetState() const
 {
     QuickFilterState s;

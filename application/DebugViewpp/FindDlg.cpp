@@ -73,6 +73,19 @@ void CFindDlg::RefreshThemeResources()
     Invalidate();
 }
 
+BOOL CFindDlg::OnEraseBkgnd(CDCHandle dc)
+{
+    if (!ThemeManager::Get().IsDark() || !m_darkBrush)
+    {
+        SetMsgHandled(FALSE);
+        return FALSE; // laisse le traitement système par défaut peindre le fond clair
+    }
+    CRect rc;
+    GetClientRect(&rc);
+    dc.FillRect(&rc, m_darkBrush);
+    return TRUE;
+}
+
 LRESULT CFindDlg::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
 {
     HWND hCtrl = reinterpret_cast<HWND>(lParam);

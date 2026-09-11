@@ -30,6 +30,7 @@ public:
         MSG_WM_INITDIALOG(OnInitDialog)
         MSG_WM_DESTROY(OnDestroy)
         MSG_WM_TIMER(OnTimer)
+        MSG_WM_ERASEBKGND(OnEraseBkgnd)
         MESSAGE_HANDLER_EX(WM_CTLCOLOREDIT, OnCtlColorEdit)
         COMMAND_ID_HANDLER_EX(IDOK, OnNext)
         COMMAND_ID_HANDLER_EX(IDC_NEXT, OnNext)
@@ -60,6 +61,7 @@ public:
     void OnTimer(UINT_PTR nIDEvent);
     void OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void RefreshThemeResources();
+    BOOL OnEraseBkgnd(CDCHandle dc);
 
 private:
     static constexpr UINT_PTR kFindDebounceTimerId = 43;

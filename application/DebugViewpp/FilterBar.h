@@ -31,6 +31,7 @@ public:
         MSG_WM_INITDIALOG(OnInitDialog)
         MSG_WM_DESTROY(OnDestroy)
         MSG_WM_TIMER(OnTimer)
+        MSG_WM_ERASEBKGND(OnEraseBkgnd)
         MESSAGE_HANDLER_EX(WM_CTLCOLOREDIT, OnCtlColorEdit)
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, EN_CHANGE, OnTextChanged)
         COMMAND_ID_HANDLER_EX(IDC_QUICKFILTER_CLEAR, OnClear)
@@ -60,6 +61,7 @@ public:
     void SetState(const QuickFilterState& state);  // no notification fired
     void Enable(bool enable);
     void RefreshThemeResources();
+    BOOL OnEraseBkgnd(CDCHandle dc);
 
 private:
     static constexpr UINT_PTR kDebounceTimerId = 42;
