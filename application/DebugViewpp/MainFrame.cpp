@@ -42,6 +42,7 @@
 #include "LogView.h"
 #include "MainFrame.h"
 #include "WhatsNewDlg.h"
+#include <uxtheme.h>
 
 namespace fusion {
 namespace debugviewpp {
@@ -1612,6 +1613,41 @@ void CMainFrame::OnActivateApp(BOOL fActivate, DWORD)
     SetMsgHandled(FALSE);
 }
 
+void CMainFrame::ApplyRebarTheme()
+{
+    if (!::IsWindow(m_hWndToolBar))
+        return;
+
+    const bool dark = ThemeManager::Get().IsDark();
+
+    if (dark)
+    {
+        // RB_SETBKCOLOR est ignoré lorsque le ReBar utilise les styles visuels
+        // (doc Microsoft RB_SETBKCOLOR). Le style est désactivé pour obtenir un
+        // fond sombre déterministe et un rendu classique cohérent des couleurs
+        // du ReBar — RB_SETTEXTCOLOR suit la même désactivation par cohérence,
+        // sans supposer qu'elle lui soit indispensable (non documenté).
+        ::SetWindowTheme(m_hWndToolBar, L"", L"");
+        ::SendMessage(m_hWndToolBar, RB_SETBKCOLOR, 0,
+                      static_cast<LPARAM>(Colors::WindowBackground()));
+        ::SendMessage(m_hWndToolBar, RB_SETTEXTCOLOR, 0,
+                      static_cast<LPARAM>(Colors::Text()));
+    }
+    else
+    {
+        // Restaurer les couleurs pendant que le style visuel est encore
+        // désactivé, afin que le fallback non thémé reste clair et cohérent
+        // avant de rétablir le style visuel par défaut de la classe.
+        ::SendMessage(m_hWndToolBar, RB_SETBKCOLOR, 0,
+                      static_cast<LPARAM>(::GetSysColor(COLOR_BTNFACE)));
+        ::SendMessage(m_hWndToolBar, RB_SETTEXTCOLOR, 0,
+                      static_cast<LPARAM>(::GetSysColor(COLOR_BTNTEXT)));
+        ::SetWindowTheme(m_hWndToolBar, nullptr, nullptr);
+    }
+    // Pas de RedrawWindow ici — l'invalidation est unique et centralisée
+    // en fin de CMainFrame::OnThemeRefresh().
+}
+
 LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
 {
     bHandled = TRUE;
@@ -1635,12 +1671,15 @@ LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
     if (m_findDlg.IsWindow())
         m_findDlg.RefreshThemeResources();
 
+    // ReBar (fond + légendes de bande) — n'invalide pas elle-même, voir plus bas
+    ApplyRebarTheme();
+
     // Non-client area et enfants (RDW_FRAME pour la barre de titre). Pas de
     // RDW_UPDATENOW : un repaint synchrone immediat de toute la hierarchie (avec une
     // LogView potentiellement tres grande) risque un gel visible ; RDW_INVALIDATE
     // laisse la boucle de messages repeindre normalement.
     RedrawWindow(nullptr, nullptr,
-        RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN);
+        RDW_FRAME | RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 
     return 0;
 }

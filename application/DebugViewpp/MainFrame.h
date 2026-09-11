@@ -204,6 +204,7 @@ private:
     void OnSysColorChange();
     void OnActivateApp(BOOL fActivate, DWORD dwThreadId);
     LRESULT OnThemeRefresh(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
+    void ApplyRebarTheme();
 
     void OnLogClear(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogCrop(UINT uNotifyCode, int nID, CWindow wndCtl);
