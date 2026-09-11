@@ -114,6 +114,34 @@ LRESULT CFindDlg::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
+LRESULT CFindDlg::OnButtonCustomDraw(LPNMHDR pnmh)
+{
+    int idCtrl = static_cast<int>(pnmh->idFrom);
+    bool ours = idCtrl == IDC_FIND_CLEAR || idCtrl == IDC_NEXT || idCtrl == IDC_PREVIOUS;
+    if (!ours || !ThemeManager::Get().IsDark())
+    {
+        SetMsgHandled(FALSE);
+        return CDRF_DODEFAULT;
+    }
+
+    LPNMCUSTOMDRAW pcd = reinterpret_cast<LPNMCUSTOMDRAW>(pnmh);
+    switch (pcd->dwDrawStage)
+    {
+    case CDDS_PREPAINT:
+        return CDRF_NOTIFYPOSTPAINT;
+    case CDDS_POSTPAINT:
+        if (pcd->uItemState & CDIS_FOCUS)
+        {
+            CRect rc(pcd->rc);
+            rc.DeflateRect(3, 3);
+            ::DrawFocusRect(pcd->hdc, &rc);
+        }
+        return CDRF_DODEFAULT;
+    default:
+        return CDRF_DODEFAULT;
+    }
+}
+
 void CFindDlg::OnNext(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/) const
 {
     m_mainFrame.FindNext(Win32::GetDlgItemText(*this, IDC_TEXT));

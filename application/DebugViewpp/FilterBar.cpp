@@ -221,6 +221,54 @@ LRESULT CFilterBar::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
+LRESULT CFilterBar::OnCtlColorCheckbox(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
+{
+    HWND hCtrl = reinterpret_cast<HWND>(lParam);
+    bool isOurCheckbox =
+        hCtrl == GetDlgItem(IDC_QUICKFILTER_EXCL)      ||
+        hCtrl == GetDlgItem(IDC_QUICKFILTER_HIGHLIGHT) ||
+        hCtrl == GetDlgItem(IDC_QUICKFILTER_TOKEN)     ||
+        hCtrl == GetDlgItem(IDC_QUICKFILTER_TRACK)     ||
+        hCtrl == GetDlgItem(IDC_QUICKFILTER_STOP);
+
+    if (isOurCheckbox && ThemeManager::Get().IsDark() && m_darkBrush)
+    {
+        CDCHandle dc(reinterpret_cast<HDC>(wParam));
+        dc.SetTextColor(Colors::Text());
+        dc.SetBkColor(Colors::WindowBackground());
+        return reinterpret_cast<LRESULT>(m_darkBrush);
+    }
+
+    SetMsgHandled(FALSE);
+    return 0;
+}
+
+LRESULT CFilterBar::OnButtonCustomDraw(LPNMHDR pnmh)
+{
+    if (static_cast<int>(pnmh->idFrom) != IDC_QUICKFILTER_CLEAR || !ThemeManager::Get().IsDark())
+    {
+        SetMsgHandled(FALSE);
+        return CDRF_DODEFAULT;
+    }
+
+    LPNMCUSTOMDRAW pcd = reinterpret_cast<LPNMCUSTOMDRAW>(pnmh);
+    switch (pcd->dwDrawStage)
+    {
+    case CDDS_PREPAINT:
+        return CDRF_NOTIFYPOSTPAINT;
+    case CDDS_POSTPAINT:
+        if (pcd->uItemState & CDIS_FOCUS)
+        {
+            CRect rc(pcd->rc);
+            rc.DeflateRect(3, 3);
+            ::DrawFocusRect(pcd->hdc, &rc);
+        }
+        return CDRF_DODEFAULT;
+    default:
+        return CDRF_DODEFAULT;
+    }
+}
+
 void CFilterBar::OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
 {
     if (m_suppressNotify)

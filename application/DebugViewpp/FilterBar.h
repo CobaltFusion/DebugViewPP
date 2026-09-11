@@ -33,6 +33,8 @@ public:
         MSG_WM_TIMER(OnTimer)
         MSG_WM_ERASEBKGND(OnEraseBkgnd)
         MESSAGE_HANDLER_EX(WM_CTLCOLOREDIT, OnCtlColorEdit)
+        MESSAGE_HANDLER_EX(WM_CTLCOLORSTATIC, OnCtlColorCheckbox)
+        MESSAGE_HANDLER_EX(WM_CTLCOLORBTN, OnCtlColorCheckbox)
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, EN_CHANGE, OnTextChanged)
         COMMAND_ID_HANDLER_EX(IDC_QUICKFILTER_CLEAR, OnClear)
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_EXCL,      BN_CLICKED, OnCheckboxChanged)
@@ -40,6 +42,7 @@ public:
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_TOKEN,      BN_CLICKED, OnCheckboxChanged)
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_TRACK,      BN_CLICKED, OnTrackStop)
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_STOP,       BN_CLICKED, OnTrackStop)
+        NOTIFY_CODE_HANDLER_EX(NM_CUSTOMDRAW, OnButtonCustomDraw)
         CHAIN_MSG_MAP(CDialogResize<CFilterBar>)
     END_MSG_MAP()
 
@@ -73,6 +76,8 @@ private:
     void OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnTimer(UINT_PTR nIDEvent);
     LRESULT OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam);
+    LRESULT OnCtlColorCheckbox(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam);
+    LRESULT OnButtonCustomDraw(LPNMHDR pnmh);
 
     bool ValidateRegex() const;     // returns true if current text is a valid regex
     void UpdateErrorIndicator();    // sets/clears red background on text field

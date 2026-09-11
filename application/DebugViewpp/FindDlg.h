@@ -37,6 +37,7 @@ public:
         COMMAND_ID_HANDLER_EX(IDC_PREVIOUS, OnPrevious)
         COMMAND_HANDLER_EX(IDC_TEXT, EN_CHANGE, OnTextChanged)
         COMMAND_ID_HANDLER_EX(IDC_FIND_CLEAR, OnClear)
+        NOTIFY_CODE_HANDLER_EX(NM_CUSTOMDRAW, OnButtonCustomDraw)
         CHAIN_MSG_MAP(CDialogResize<CFindDlg>)
     END_MSG_MAP()
 
@@ -68,6 +69,7 @@ private:
     static constexpr UINT kFindDebounceMs = 150;
 
     LRESULT OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam);
+    LRESULT OnButtonCustomDraw(LPNMHDR pnmh);
     void RecreateThemeBrush();
 
     CMainFrame& m_mainFrame;
