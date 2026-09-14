@@ -81,6 +81,34 @@ public:
     }
 };
 
+// Sous-classe le ReBar (fenêtre native brute créée via CreateWindowEx(REBARCLASSNAME, ...)
+// dans atlframe.h, pas une classe C++ à nous — donc pas de sur-classement possible comme
+// pour CDarkStatusBarCtrl) pour intercepter WM_ERASEBKGND : sans cela, le chrome propre du
+// ReBar (marges entre bandes, zone de légende) reste au gris clair par defaut de COMCTL32
+// en theme sombre — RB_SETBKCOLOR est documenté comme sans effet quand les styles visuels
+// sont actifs, et SetWindowTheme(hwnd, L"", L"") ne suffit pas a faire prendre ce fond.
+class CDarkRebarSubclass : public CWindowImpl<CDarkRebarSubclass>
+{
+public:
+    BEGIN_MSG_MAP(CDarkRebarSubclass)
+        MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseBkgnd)
+    END_MSG_MAP()
+
+    LRESULT OnEraseBkgnd(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& bHandled)
+    {
+        if (!ThemeManager::Get().IsDark())
+        {
+            bHandled = FALSE; // conserve le rendu Light natif inchange
+            return 0;
+        }
+        CDCHandle dc(reinterpret_cast<HDC>(wParam));
+        CRect rc;
+        GetClientRect(&rc);
+        dc.FillSolidRect(&rc, Colors::WindowBackground());
+        return 1;
+    }
+};
+
 class CMainFrame : public CTabbedFrameImpl<CMainFrame, CDotNetTabCtrl<SelectedTabItem>>,
                    public CUpdateUI<CMainFrame>,
                    public ExceptionHandler<CMainFrame, std::exception>,
@@ -274,6 +302,7 @@ private:
     CCommandBarCtrl m_cmdBar;
     CDarkStatusBarCtrl m_statusBar;
     HBRUSH m_statusBarBrush = nullptr;
+    CDarkRebarSubclass m_rebarSubclass;
     std::array<std::wstring, 5> m_statusBarPaneText;
 
     LogFile m_logFile;

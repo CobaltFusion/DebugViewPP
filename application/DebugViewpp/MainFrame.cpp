@@ -272,6 +272,7 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     SizeSimpleReBarBands();
 
     rebar.LockBands(true);
+    m_rebarSubclass.SubclassWindow(m_hWndToolBar);
     rebar.SetNotifyWnd(*this);
 
     m_hWndStatusBar = m_statusBar.Create(*this);
@@ -337,6 +338,8 @@ void CMainFrame::OnClose()
 
 void CMainFrame::OnDestroy()
 {
+    if (m_rebarSubclass.IsWindow())
+        m_rebarSubclass.UnsubclassWindow();
     if (m_statusBarBrush) { DeleteObject(m_statusBarBrush); m_statusBarBrush = nullptr; }
     ThemeManager::Get().Detach(m_hWnd);
     // Conserver le traitement WTL de base (CTabbedFrameImpl::OnDestroy detruit la tab window)
