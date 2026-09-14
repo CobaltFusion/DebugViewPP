@@ -119,7 +119,8 @@ void DarkModeCompatibility::ApplyToControl(HWND hwnd, NativeControlRole role, Th
     // AllowDarkModeForWindow — rôles qui le supportent
     if (m_fnAllowDarkModeForWindow &&
         (role == NativeControlRole::ListView || role == NativeControlRole::Header ||
-         role == NativeControlRole::Edit || role == NativeControlRole::Button))
+         role == NativeControlRole::Edit || role == NativeControlRole::Button ||
+         role == NativeControlRole::StatusBar))
     {
         m_fnAllowDarkModeForWindow(hwnd, dark ? TRUE : FALSE);
     }
@@ -134,6 +135,7 @@ void DarkModeCompatibility::ApplyToControl(HWND hwnd, NativeControlRole role, Th
         case NativeControlRole::Header:
         case NativeControlRole::Edit:
         case NativeControlRole::Button:
+        case NativeControlRole::StatusBar:
             themeName = L"DarkMode_Explorer";
             break;
         default:

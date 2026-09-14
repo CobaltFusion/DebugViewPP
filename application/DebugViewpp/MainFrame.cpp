@@ -167,6 +167,7 @@ BEGIN_MSG_MAP2(CMainFrame)
     MSG_WM_THEMECHANGED(OnThemeChanged)
     MSG_WM_SYSCOLORCHANGE(OnSysColorChange)
     MSG_WM_ACTIVATEAPP(OnActivateApp)
+    MSG_WM_DRAWITEM(OnDrawItem)
     MESSAGE_HANDLER(WM_APP_THEME_REFRESH, OnThemeRefresh)
 
     if (uMsg == EM_REPLACESEL)
@@ -336,6 +337,7 @@ void CMainFrame::OnClose()
 
 void CMainFrame::OnDestroy()
 {
+    if (m_statusBarBrush) { DeleteObject(m_statusBarBrush); m_statusBarBrush = nullptr; }
     ThemeManager::Get().Detach(m_hWnd);
     // Conserver le traitement WTL de base (CTabbedFrameImpl::OnDestroy detruit la tab window)
     SetMsgHandled(FALSE);
@@ -456,14 +458,14 @@ void CMainFrame::UpdateStatusBar()
 {
     auto isearch = GetView().GetHighlightText();
     std::wstring search = wstringbuilder() << L"Searching: \"" << isearch << L"\"";
-    UISetText(ID_DEFAULT_PANE, isearch.empty() ? (m_pLocalReader != nullptr ? L"Ready" : L"Paused") : search.c_str());
-    UISetText(ID_SELECTION_PANE, GetSelectionInfoText(L"Selected", GetView().GetSelectedRange()).c_str());
-    UISetText(ID_VIEW_PANE, GetSelectionInfoText(L"View", GetView().GetViewRange()).c_str());
-    UISetText(ID_LOGFILE_PANE, GetSelectionInfoText(L"Log", GetLogFileRange()).c_str());
+    SetStatusBarPaneText(ID_DEFAULT_PANE, isearch.empty() ? (m_pLocalReader != nullptr ? std::wstring(L"Ready") : std::wstring(L"Paused")) : search);
+    SetStatusBarPaneText(ID_SELECTION_PANE, GetSelectionInfoText(L"Selected", GetView().GetSelectedRange()));
+    SetStatusBarPaneText(ID_VIEW_PANE, GetSelectionInfoText(L"View", GetView().GetViewRange()));
+    SetStatusBarPaneText(ID_LOGFILE_PANE, GetSelectionInfoText(L"Log", GetLogFileRange()));
 
     auto currentUsage = ProcessInfo::GetPrivateBytes();
     auto memoryUsage = currentUsage > m_initialPrivateBytes ? currentUsage - m_initialPrivateBytes : 0;
-    UISetText(ID_MEMORY_PANE, FormatBytes(memoryUsage).c_str());
+    SetStatusBarPaneText(ID_MEMORY_PANE, FormatBytes(memoryUsage));
 }
 
 void CMainFrame::ProcessLines(const Lines& lines)
@@ -1648,6 +1650,53 @@ void CMainFrame::ApplyRebarTheme()
     // en fin de CMainFrame::OnThemeRefresh().
 }
 
+void CMainFrame::RecreateStatusBarBrush()
+{
+    if (m_statusBarBrush) { DeleteObject(m_statusBarBrush); m_statusBarBrush = nullptr; }
+    if (m_statusBar.IsWindow())
+        m_statusBarBrush = CreateSolidBrush(Colors::WindowBackground());
+}
+
+void CMainFrame::SetStatusBarPaneText(int paneIndex, const std::wstring& text)
+{
+    if (paneIndex < 0 || paneIndex >= static_cast<int>(m_statusBarPaneText.size()))
+        return;
+    if (!m_hWndStatusBar || !::IsWindow(m_hWndStatusBar))
+        return;
+
+    bool dark = ThemeManager::Get().IsDark();
+    m_statusBarPaneText[paneIndex] = text;
+
+    UINT style = dark ? SBT_OWNERDRAW : 0;
+    ::SendMessage(m_hWndStatusBar, SB_SETTEXT,
+                  static_cast<WPARAM>(paneIndex) | style,
+                  dark ? static_cast<LPARAM>(paneIndex) : reinterpret_cast<LPARAM>(text.c_str()));
+}
+
+void CMainFrame::OnDrawItem(UINT /*nIDCtl*/, LPDRAWITEMSTRUCT lpDrawItemStruct)
+{
+    if (lpDrawItemStruct->hwndItem != m_hWndStatusBar)
+        return;
+
+    const int paneIndex = static_cast<int>(lpDrawItemStruct->itemID);
+    if (paneIndex < 0 || paneIndex >= static_cast<int>(m_statusBarPaneText.size()))
+        return;
+
+    CDCHandle dc(lpDrawItemStruct->hDC);
+    CRect rc(lpDrawItemStruct->rcItem);
+
+    if (m_statusBarBrush)
+        dc.FillRect(&rc, m_statusBarBrush);
+
+    dc.SetBkMode(TRANSPARENT);
+    dc.SetTextColor(Colors::Text());
+
+    rc.left += 4;
+    rc.right -= 4;
+    dc.DrawText(m_statusBarPaneText[paneIndex].c_str(), -1, &rc,
+                DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
+}
+
 LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
 {
     bHandled = TRUE;
@@ -1673,6 +1722,12 @@ LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
 
     // ReBar (fond + légendes de bande) — n'invalide pas elle-même, voir plus bas
     ApplyRebarTheme();
+
+    // Status bar
+    if (m_statusBar.IsWindow())
+        ThemeManager::Get().Compat().ApplyToControl(m_hWndStatusBar, NativeControlRole::StatusBar, ThemeManager::Get().Kind());
+    RecreateStatusBarBrush();
+    UpdateStatusBar();
 
     // Non-client area et enfants (RDW_FRAME pour la barre de titre). Pas de
     // RDW_UPDATENOW : un repaint synchrone immediat de toute la hierarchie (avec une

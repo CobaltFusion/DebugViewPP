@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <array>
 #include <memory>
 
 #include "atleverything.h"
@@ -85,11 +86,6 @@ public:
         UPDATE_ELEMENT(ID_OPTIONS_PROCESS_PREFIX, UPDUI_MENUPOPUP)
         UPDATE_ELEMENT(ID_OPTIONS_ALWAYSONTOP, UPDUI_MENUPOPUP)
         UPDATE_ELEMENT(ID_OPTIONS_HIDE, UPDUI_MENUPOPUP)
-        UPDATE_ELEMENT(ID_DEFAULT_PANE, UPDUI_STATUSBAR)
-        UPDATE_ELEMENT(ID_SELECTION_PANE, UPDUI_STATUSBAR)
-        UPDATE_ELEMENT(ID_VIEW_PANE, UPDUI_STATUSBAR)
-        UPDATE_ELEMENT(ID_LOGFILE_PANE, UPDUI_STATUSBAR)
-        UPDATE_ELEMENT(ID_MEMORY_PANE, UPDUI_STATUSBAR)
         UPDATE_ELEMENT(ID_OPTIONS_THEME_AUTO,  UPDUI_MENUPOPUP)
         UPDATE_ELEMENT(ID_OPTIONS_THEME_DARK,  UPDUI_MENUPOPUP)
         UPDATE_ELEMENT(ID_OPTIONS_THEME_LIGHT, UPDUI_MENUPOPUP)
@@ -205,6 +201,9 @@ private:
     void OnActivateApp(BOOL fActivate, DWORD dwThreadId);
     LRESULT OnThemeRefresh(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
     void ApplyRebarTheme();
+    void OnDrawItem(UINT nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct);
+    void SetStatusBarPaneText(int paneIndex, const std::wstring& text);
+    void RecreateStatusBarBrush();
 
     void OnLogClear(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogCrop(UINT uNotifyCode, int nID, CWindow wndCtl);
@@ -243,6 +242,8 @@ private:
 
     CCommandBarCtrl m_cmdBar;
     CMultiPaneStatusBarCtrl m_statusBar;
+    HBRUSH m_statusBarBrush = nullptr;
+    std::array<std::wstring, 5> m_statusBarPaneText;
 
     LogFile m_logFile;
     std::unique_ptr<FileWriter> m_logWriter;
