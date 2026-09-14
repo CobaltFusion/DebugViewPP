@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?> 
 <Include> 
     <?define ProductVersion.Major="1" ?> 
-    <?define ProductVersion.Minor="22" ?> 
+    <?define ProductVersion.Minor="23" ?> 
     <?define ProductVersion.Revision="0" ?> 
     <?define ProductVersion.Build="1" ?> 
-    <?define ProductVersion="1.22.0.1" ?> 
+    <?define ProductVersion="1.23.0.1" ?> 
 </Include> 

@@ -1,5 +1,15 @@
 # DebugView++ — Notes de version
 
+## v1.23.0.0 — 2026-09-11
+
+### Thème sombre — Phase 2 (ReBar et boutons)
+
+- **Boutons et cases à cocher** de la barre de filtre et de la boîte Rechercher désormais thémés en sombre : `Clear`, `Suivant`, `Précédent`, ainsi que les cases à cocher Quick Filter (Exclude, Highlight, Token, Track, Stop), avec états survolé, pressé et focus clavier cohérents.
+- **Fond du bandeau ReBar** (conteneur de la barre de filtre et de la boîte Rechercher) désormais sombre, ainsi que les légendes **"Find: "/"Filter: "**.
+- **Fond propre** de la barre de filtre et de la boîte Rechercher (zone entre les contrôles) également thémé, sans zone claire résiduelle.
+- **Barre d'état** (status bar) désormais sombre : texte et fond de chaque panneau rendus en owner-draw (`SBT_OWNERDRAW`/`WM_DRAWITEM`), y compris le fond entre les panneaux et la zone de redimensionnement, sans flash clair lors des rafraîchissements.
+- Respecte toujours le mode **Contraste élevé** de Windows, y compris lors d'une bascule à chaud pendant l'exécution.
+
 ## v1.22.0.0 — 2026-09-10
 
 ### Thème sombre
