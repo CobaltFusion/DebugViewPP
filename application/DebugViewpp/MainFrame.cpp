@@ -1678,8 +1678,15 @@ void CMainFrame::SetStatusBarPaneText(int paneIndex, const std::wstring& text)
 
 void CMainFrame::OnDrawItem(UINT /*nIDCtl*/, LPDRAWITEMSTRUCT lpDrawItemStruct)
 {
+    // MSG_WM_DRAWITEM force bHandled=TRUE avant cet appel : pour tout WM_DRAWITEM qui ne
+    // nous concerne pas (ex. les lignes owner-draw de CLogView), il faut explicitement
+    // SetMsgHandled(FALSE) pour laisser le message atteindre REFLECT_NOTIFICATIONS() plus
+    // bas dans BEGIN_MSG_MAP2(CMainFrame) — sinon il ne redescend jamais vers CLogView.
     if (lpDrawItemStruct->hwndItem != m_hWndStatusBar)
+    {
+        SetMsgHandled(FALSE);
         return;
+    }
 
     const int paneIndex = static_cast<int>(lpDrawItemStruct->itemID);
     if (paneIndex < 0 || paneIndex >= static_cast<int>(m_statusBarPaneText.size()))
