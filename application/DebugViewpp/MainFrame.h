@@ -39,6 +39,7 @@ using ATL::CString;
 #include "LogView.h"
 #include "ThemeManager.h"
 #include "ThemeMessages.h"
+#include "DebugViewppLib/Colors.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -49,6 +50,36 @@ class DbgviewReader;
 using SelectedTabItem = CLogViewTabItem;
 
 void RemoveDriver();
+
+// Superclasse CMultiPaneStatusBarCtrl pour intercepter WM_ERASEBKGND : sans cela, le
+// fond de la status bar (marges entre panes, zone du sizegrip) reste au gris clair par
+// defaut de COMCTL32 en theme sombre — SetWindowTheme(DarkMode_Explorer) et
+// AllowDarkModeForWindow n'ont aucun effet sur ce fond, seul WM_DRAWITEM est intercepte
+// pour les panes elles-memes (voir CMainFrame::OnDrawItem).
+class CDarkStatusBarCtrl : public CMultiPaneStatusBarCtrlImpl<CDarkStatusBarCtrl>
+{
+public:
+    DECLARE_WND_SUPERCLASS(_T("WTL_DarkMultiPaneStatusBar"), GetWndClassName())
+
+    BEGIN_MSG_MAP(CDarkStatusBarCtrl)
+        MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseBkgnd)
+        CHAIN_MSG_MAP(CMultiPaneStatusBarCtrlImpl<CDarkStatusBarCtrl>)
+    END_MSG_MAP()
+
+    LRESULT OnEraseBkgnd(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& bHandled)
+    {
+        if (!ThemeManager::Get().IsDark())
+        {
+            bHandled = FALSE; // conserve le rendu Light natif inchange
+            return 0;
+        }
+        CDCHandle dc(reinterpret_cast<HDC>(wParam));
+        CRect rc;
+        GetClientRect(&rc);
+        dc.FillSolidRect(&rc, Colors::WindowBackground());
+        return 1;
+    }
+};
 
 class CMainFrame : public CTabbedFrameImpl<CMainFrame, CDotNetTabCtrl<SelectedTabItem>>,
                    public CUpdateUI<CMainFrame>,
@@ -241,7 +272,7 @@ private:
     void RemoveDriver();
 
     CCommandBarCtrl m_cmdBar;
-    CMultiPaneStatusBarCtrl m_statusBar;
+    CDarkStatusBarCtrl m_statusBar;
     HBRUSH m_statusBarBrush = nullptr;
     std::array<std::wstring, 5> m_statusBarPaneText;
 
