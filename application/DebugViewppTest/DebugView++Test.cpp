@@ -881,10 +881,10 @@ BOOST_AUTO_TEST_CASE(NativeMode_ForceDark_AllowDark)
     ThemeEnvironment env{false, false};
     BOOST_CHECK(ResolveNativeProcessMode(ThemeOverride::ForceDark, env) == NativeProcessMode::AllowDark);
 }
-BOOST_AUTO_TEST_CASE(NativeMode_ForceLight_AllowDark)
+BOOST_AUTO_TEST_CASE(NativeMode_ForceLight_ForceLight)
 {
     ThemeEnvironment env{false, true};
-    BOOST_CHECK(ResolveNativeProcessMode(ThemeOverride::ForceLight, env) == NativeProcessMode::AllowDark);
+    BOOST_CHECK(ResolveNativeProcessMode(ThemeOverride::ForceLight, env) == NativeProcessMode::ForceLight);
 }
 BOOST_AUTO_TEST_CASE(NativeMode_HighContrast_Default)
 {

@@ -97,8 +97,16 @@ DarkModeCapabilities DarkModeCompatibility::InitializeProcess(NativeProcessMode 
 
 void DarkModeCompatibility::UpdateProcessMode(NativeProcessMode mode)
 {
+    // Valeurs de l'enum prive PreferredAppMode (uxtheme.dll) : Default=0, AllowDark=1,
+    // ForceDark=2 (jamais utilise, voir ResolveNativeProcessMode), ForceLight=3.
+    int appMode = 0;
+    if (mode == NativeProcessMode::AllowDark) appMode = 1;
+    else if (mode == NativeProcessMode::ForceLight) appMode = 3;
+    if (m_fnSetPreferredAppMode) m_fnSetPreferredAppMode(appMode);
+    // L'API 1809 (AllowDarkModeForApp) n'a pas d'equivalent ForceLight distinct —
+    // FALSE (desactive completement le dark mode) est l'approximation la plus proche,
+    // coherente avec la reference StackOverflow 76573219 pour ce meme cas (build < 18362).
     bool allowDark = (mode == NativeProcessMode::AllowDark);
-    if (m_fnSetPreferredAppMode) m_fnSetPreferredAppMode(allowDark ? 1 : 0);
     if (m_fnAllowDarkModeForApp) m_fnAllowDarkModeForApp(allowDark ? TRUE : FALSE);
 }
 

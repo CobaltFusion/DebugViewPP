@@ -7,7 +7,7 @@ namespace debugviewpp {
 
 enum class ThemeOverride : std::uint8_t { Auto = 0, ForceDark = 1, ForceLight = 2 };
 
-enum class NativeProcessMode : std::uint8_t { Default, AllowDark };
+enum class NativeProcessMode : std::uint8_t { Default, AllowDark, ForceLight };
 
 struct ThemeEnvironment
 {
