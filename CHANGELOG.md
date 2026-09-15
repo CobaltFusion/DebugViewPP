@@ -10,6 +10,7 @@
 - **Barre d'état** (status bar) désormais sombre : texte et fond de chaque panneau rendus en owner-draw (`SBT_OWNERDRAW`/`WM_DRAWITEM`), y compris le fond entre les panneaux et la zone de redimensionnement, sans flash clair lors des rafraîchissements.
 - **Fond du chrome ReBar** (marges entre bandes, gouttière des légendes "Filter: "/"Find: ") désormais sombre — n'était plus couvert par le fond de bandeau seul, corrigé via une interception dédiée du fond du contrôle.
 - **Correctif** : la vue de logs n'affichait plus aucune ligne (régression introduite par le rendu owner-draw de la barre d'état) — le gestionnaire de dessin de la barre d'état interceptait par erreur tous les messages de dessin des lignes, y compris ceux de la vue de logs.
+- **Barre de menu** (`File`, `Log`, `View`, `Options`, `Help`) désormais lisible en thème sombre — le texte restait noir car le contrôle de barre de menu dessine lui-même ses items et ne fixait jamais explicitement sa couleur de texte pour l'état normal.
 - Respecte toujours le mode **Contraste élevé** de Windows, y compris lors d'une bascule à chaud pendant l'exécution.
 
 ## v1.22.0.0 — 2026-09-10
