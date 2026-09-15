@@ -139,6 +139,12 @@ BEGIN
             MENUITEM "Previous Bookmark\tShift+F2", ID_VIEW_PREVIOUS_BOOKMARK
             MENUITEM "Clear Bookmarks\tCtrl+Shift+F2", ID_VIEW_CLEAR_BOOKMARKS
         END
+        POPUP "&Themes"
+        BEGIN
+            MENUITEM "Auto (System)",           ID_OPTIONS_THEME_AUTO
+            MENUITEM "Always Dark",             ID_OPTIONS_THEME_DARK
+            MENUITEM "Always Light",            ID_OPTIONS_THEME_LIGHT
+        END
         MENUITEM "Filters...\tF5",              ID_VIEW_FILTER
     END
     POPUP "Options"
@@ -149,10 +155,6 @@ BEGIN
         MENUITEM "&Font...",                    ID_OPTIONS_FONT
         MENUITEM "Always On &Top",              ID_OPTIONS_ALWAYSONTOP
         MENUITEM "&Hide When Minimized",        ID_OPTIONS_HIDE
-        MENUITEM SEPARATOR
-        MENUITEM "Theme - Auto (System)",       ID_OPTIONS_THEME_AUTO
-        MENUITEM "Theme - Always Dark",         ID_OPTIONS_THEME_DARK
-        MENUITEM "Theme - Always Light",        ID_OPTIONS_THEME_LIGHT
     END
     POPUP "&Help"
     BEGIN
