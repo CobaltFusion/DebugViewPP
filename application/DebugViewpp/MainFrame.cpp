@@ -1739,6 +1739,9 @@ LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
     RecreateStatusBarBrush();
     UpdateStatusBar();
 
+    // Bande d'onglets de vues
+    GetTabCtrl().RefreshThemeColors();
+
     // Non-client area et enfants (RDW_FRAME pour la barre de titre). Pas de
     // RDW_UPDATENOW : un repaint synchrone immediat de toute la hierarchie (avec une
     // LogView potentiellement tres grande) risque un gel visible ; RDW_INVALIDATE

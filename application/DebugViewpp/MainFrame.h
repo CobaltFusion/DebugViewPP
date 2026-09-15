@@ -162,14 +162,38 @@ public:
     }
 };
 
-class CMainFrame : public CTabbedFrameImpl<CMainFrame, CDotNetTabCtrl<SelectedTabItem>>,
+// Sur-classe CDotNetTabCtrl (bande d'onglets de vues, bibliotheque tierce "WTL Tabbing
+// Framework" de Daniel Bowen, application/Libraries/TabbingFramework/DotNetTabCtrl.h) pour
+// forcer le fond et la couleur du texte des onglets inactifs en theme sombre. Contrairement
+// a CDarkCommandBarCtrl (Task 7), m_hbrBackground/m_clrTextInactiveTab sont de simples
+// membres de donnees protected, lus directement par le code de dessin de la classe de base
+// (DotNetTabCtrl.h:781) — pas de piege de resolution non-virtuelle ici, une simple
+// reaffectation suffit.
+class CDarkTabCtrl : public CDotNetTabCtrlImpl<CDarkTabCtrl, SelectedTabItem>
+{
+public:
+    void RefreshThemeColors()
+    {
+        if (!m_hbrBackground.IsNull())
+            m_hbrBackground.DeleteObject();
+
+        bool dark = ThemeManager::Get().IsDark();
+        m_hbrBackground.CreateSolidBrush(dark ? Colors::WindowBackground() : ::GetSysColor(COLOR_WINDOW));
+        m_clrTextInactiveTab = dark ? Colors::Text() : ::GetSysColor(COLOR_GRAYTEXT);
+
+        if (IsWindow())
+            Invalidate();
+    }
+};
+
+class CMainFrame : public CTabbedFrameImpl<CMainFrame, CDarkTabCtrl>,
                    public CUpdateUI<CMainFrame>,
                    public ExceptionHandler<CMainFrame, std::exception>,
                    public CMessageFilter,
                    public CIdleHandler
 {
 public:
-    using TabbedFrame = CTabbedFrameImpl<CMainFrame, CDotNetTabCtrl<SelectedTabItem>>;
+    using TabbedFrame = CTabbedFrameImpl<CMainFrame, CDarkTabCtrl>;
 
     CMainFrame();
     ~CMainFrame() override;
