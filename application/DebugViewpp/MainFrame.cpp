@@ -1668,7 +1668,16 @@ void CMainFrame::SetStatusBarPaneText(int paneIndex, const std::wstring& text)
         return;
 
     bool dark = ThemeManager::Get().IsDark();
+
+    // UpdateStatusBar() est appele a chaque OnIdle() (donc tres frequemment, surtout en
+    // capture active) meme quand rien n'a change — sans cette garde, chaque appel renvoie
+    // SB_SETTEXT (et donc un repaint) pour les 5 panes, causant un flicker visible dans les
+    // deux themes, independamment du rendu owner-draw.
+    if (m_statusBarPaneText[paneIndex] == text && m_statusBarPaneOwnerDraw == dark)
+        return;
+
     m_statusBarPaneText[paneIndex] = text;
+    m_statusBarPaneOwnerDraw = dark;
 
     UINT style = dark ? SBT_OWNERDRAW : 0;
     ::SendMessage(m_hWndStatusBar, SB_SETTEXT,

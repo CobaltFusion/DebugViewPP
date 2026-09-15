@@ -408,6 +408,7 @@ private:
     HBRUSH m_statusBarBrush = nullptr;
     CDarkRebarSubclass m_rebarSubclass;
     std::array<std::wstring, 5> m_statusBarPaneText;
+    bool m_statusBarPaneOwnerDraw = false; // reflete le style SBT_OWNERDRAW deja applique aux panes
 
     LogFile m_logFile;
     std::unique_ptr<FileWriter> m_logWriter;
