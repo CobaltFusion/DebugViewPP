@@ -2196,7 +2196,7 @@ TextColor CLogView::GetTextColor(const Message& msg) const
                 auto it = m_matchColors.find(MatchKey(match, filter.matchType));
                 if (it != m_matchColors.end())
                 {
-                    return TextColor(it->second, Colors::Text());
+                    return TextColor(it->second, Colors::ContrastingText(it->second));
                 }
             }
             else
@@ -2217,7 +2217,8 @@ TextColor CLogView::GetTextColor(const Message& msg) const
     }
 
     // Priority 4: Process color / Default
-    return TextColor(m_processColors ? msg.color : Colors::WindowBackground(), Colors::Text());
+    COLORREF background = m_processColors ? msg.color : Colors::WindowBackground();
+    return TextColor(background, Colors::ContrastingText(background));
 }
 
 bool CLogView::IsClearMessage(const Message& msg) const

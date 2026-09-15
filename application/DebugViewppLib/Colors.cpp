@@ -59,6 +59,16 @@ COLORREF RegexErrorBackground()  { return s_current.regexErrorBackground; }
 COLORREF RegexErrorText()        { return s_current.regexErrorText; }
 COLORREF Separator()             { return s_current.separator; }
 
+// Luminance percue (formule YIQ, ponderation standard R/G/B) : seuil 128 sur 255,
+// pas de gamma-correction (contrairement a la luminance relative WCAG) — suffisant
+// pour un simple choix noir/blanc, coherent avec les calculs de couleur maison deja
+// presents dans ce fichier (HsvToRgb/GetRandomColor ci-dessous).
+COLORREF ContrastingText(COLORREF background)
+{
+    int luma = (GetRValue(background) * 299 + GetGValue(background) * 587 + GetBValue(background) * 114) / 1000;
+    return luma >= 128 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+}
+
 } // namespace Colors
 
 COLORREF HsvToRgb(double h, double s, double v)

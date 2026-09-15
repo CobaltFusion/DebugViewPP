@@ -29,6 +29,12 @@ COLORREF RegexErrorBackground();
 COLORREF RegexErrorText();
 COLORREF Separator();
 
+// Calcule une couleur de texte (noir ou blanc) garantissant un contraste lisible sur
+// n'importe quel fond donné — utile quand le fond est genere dynamiquement (couleurs
+// aleatoires par processus, correspondance automatique de filtre) et ne peut donc pas
+// etre apparie a l'avance avec une couleur de texte fixe du theme courant.
+COLORREF ContrastingText(COLORREF background);
+
 // Appel par ThemeManager — relit les couleurs système et construit la palette
 void Refresh(ThemeKind kind);
 
