@@ -62,6 +62,8 @@ void DarkModeCompatibility::LoadPrivateFunctions()
 
     m_fnAllowDarkModeForWindow = reinterpret_cast<FnAllowDarkModeForWindow>(
         GetProcAddress(hUxtheme, MAKEINTRESOURCEA(133)));
+    m_fnFlushMenuThemes = reinterpret_cast<FnFlushMenuThemes>(
+        GetProcAddress(hUxtheme, MAKEINTRESOURCEA(136)));
 
     if (family == PrivateApiFamily::Family1903Plus)
     {
@@ -116,11 +118,17 @@ void DarkModeCompatibility::ApplyToControl(HWND hwnd, NativeControlRole role, Th
 
     bool dark = (kind == ThemeKind::Dark);
 
-    // AllowDarkModeForWindow — rôles qui le supportent
+    // AllowDarkModeForWindow — rôles qui le supportent. Toolbar (m_cmdBar) est la
+    // fenetre proprietaire des popups TrackPopupMenuEx (atlctrlw.h:2761) : ce flag
+    // controle si SES popups deroulants peuvent rendre en sombre. Volontairement PAS
+    // ajoute au switch SetWindowTheme plus bas : la CommandBar a deja son propre
+    // rendu personnalise (Task 7, CDarkCommandBarCtrl::OnParentCustomDraw) — lui
+    // appliquer "DarkMode_Explorer" risquerait d'interferer avec ce rendu deja
+    // fonctionnel, sans rapport avec le probleme des popups.
     if (m_fnAllowDarkModeForWindow &&
         (role == NativeControlRole::ListView || role == NativeControlRole::Header ||
          role == NativeControlRole::Edit || role == NativeControlRole::Button ||
-         role == NativeControlRole::StatusBar))
+         role == NativeControlRole::StatusBar || role == NativeControlRole::Toolbar))
     {
         m_fnAllowDarkModeForWindow(hwnd, dark ? TRUE : FALSE);
     }
@@ -148,6 +156,12 @@ void DarkModeCompatibility::ApplyToControl(HWND hwnd, NativeControlRole role, Th
     // En mode sombre, les rôles non pris en charge quittent la fonction
     // sans modifier leur association de thème (default: return; ci-dessus).
     SetWindowTheme(hwnd, themeName, nullptr);
+}
+
+void DarkModeCompatibility::RefreshMenus()
+{
+    if (m_fnFlushMenuThemes)
+        m_fnFlushMenuThemes();
 }
 
 } // namespace debugviewpp

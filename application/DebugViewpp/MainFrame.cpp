@@ -1748,6 +1748,15 @@ LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
     RecreateStatusBarBrush();
     UpdateStatusBar();
 
+    // CommandBar (m_cmdBar) — fenetre proprietaire des popups menu deroulants
+    // (TrackPopupMenuEx, atlctrlw.h:2761). Doit etre explicitement opt-in/opt-out au
+    // dark mode par fenetre pour que Windows rende ses popups en sombre/clair — le
+    // texte de la barre elle-meme est deja correctement themee (Task 7), ceci ne
+    // concerne que le contenu qui se deroule au clic.
+    if (m_cmdBar.IsWindow())
+        ThemeManager::Get().Compat().ApplyToControl(m_cmdBar.m_hWnd, NativeControlRole::Toolbar, ThemeManager::Get().Kind());
+    ThemeManager::Get().Compat().RefreshMenus();
+
     // Bande d'onglets de vues
     GetTabCtrl().RefreshThemeColors();
 

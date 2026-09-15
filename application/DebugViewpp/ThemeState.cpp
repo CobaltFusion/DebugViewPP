@@ -13,10 +13,13 @@ ThemeKind ResolveThemeKind(ThemeOverride pref, const ThemeEnvironment& env) noex
 
 NativeProcessMode ResolveNativeProcessMode(ThemeOverride pref, const ThemeEnvironment& env) noexcept
 {
-    // Ne jamais utiliser ForceDark(2) au niveau process — risque d'assombrir les menus
-    // HighContrast et ForceLight → Default ; Auto et ForceDark → AllowDark
-    if (env.highContrast)                    return NativeProcessMode::Default;
-    if (pref == ThemeOverride::ForceLight)   return NativeProcessMode::Default;
+    // Ne jamais utiliser ForceDark(2) au niveau process — risque d'assombrir les
+    // elements HighContrast. En dehors de HighContrast, AllowDark uniformement : le
+    // controle fin Light/Dark par fenetre se fait exclusivement via
+    // AllowDarkModeForWindow (DarkModeCompatibility::ApplyToControl), pas via ce mode
+    // processus — ForceLight n'a plus besoin d'un cas special ici depuis que la
+    // CommandBar (popups menu) est correctement opt-in/opt-out par fenetre (Task 10).
+    if (env.highContrast) return NativeProcessMode::Default;
     return NativeProcessMode::AllowDark;
 }
 

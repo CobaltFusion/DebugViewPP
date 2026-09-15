@@ -37,6 +37,13 @@ public:
     // Contrôle par rôle — rôles non supportés restent au thème par défaut
     void ApplyToControl(HWND hwnd, NativeControlRole role, ThemeKind kind);
 
+    // Force Windows a re-evaluer le theme deja mis en cache pour les menus deroulants
+    // (popups TrackPopupMenuEx) apres un changement a chaud — sans cet appel, un popup
+    // deja ouvert une fois reste fige au theme resolu lors de sa premiere ouverture,
+    // meme apres AllowDarkModeForWindow sur sa fenetre proprietaire. Sans effet si
+    // l'API privee (ordinal 136) n'est pas disponible sur ce build.
+    void RefreshMenus();
+
     DarkModeCapabilities GetCapabilities() const { return m_caps; }
 
 private:
@@ -51,9 +58,11 @@ private:
     using FnAllowDarkModeForWindow = BOOL(WINAPI*)(HWND, BOOL);
     using FnSetPreferredAppMode    = int(WINAPI*)(int);
     using FnAllowDarkModeForApp    = void(WINAPI*)(BOOL); // 1809 uniquement
+    using FnFlushMenuThemes        = void(WINAPI*)();     // ordinal 136
     FnAllowDarkModeForWindow m_fnAllowDarkModeForWindow = nullptr;
     FnSetPreferredAppMode    m_fnSetPreferredAppMode    = nullptr;
     FnAllowDarkModeForApp    m_fnAllowDarkModeForApp    = nullptr;
+    FnFlushMenuThemes        m_fnFlushMenuThemes        = nullptr;
 };
 
 } // namespace debugviewpp
