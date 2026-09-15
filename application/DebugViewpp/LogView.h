@@ -15,6 +15,7 @@
 #include "DropTargetSupport.h"
 #include "Win32/Com.h"
 #include "QuickFilterState.h"
+#include "ThemeManager.h"
 
 #include <boost/property_tree/ptree_fwd.hpp>
 
@@ -98,9 +99,113 @@ class CMyHeaderCtrl : public CWindowImpl<CMyHeaderCtrl, CHeaderCtrl>
 {
 public:
     BEGIN_MSG_MAP_EX(CMyHeaderCtrl)
+        MSG_WM_ERASEBKGND(OnEraseBkgnd)
+        MSG_WM_PAINT(OnPaint)
         REFLECTED_NOTIFY_CODE_HANDLER_EX(HDN_BEGINTRACK, BlockColumn0)
         REFLECTED_NOTIFY_CODE_HANDLER_EX(HDN_ENDTRACK, OnEndDrag)
     END_MSG_MAP()
+
+    // Fond de l'en-tete en theme sombre (comble la marge non couverte par les items,
+    // ex. a droite de la derniere colonne, avant que OnPaint ne redessine tout).
+    // MSG_WM_ERASEBKGND (atlcrack.h) force SetMsgHandled(TRUE) avant l'appel —
+    // SetMsgHandled(FALSE) explicite est indispensable en Light pour laisser
+    // l'effacement natif se produire (meme lecon que le bug WM_DRAWITEM de la
+    // status bar, Task 6).
+    BOOL OnEraseBkgnd(CDCHandle dc)
+    {
+        if (!ThemeManager::Get().IsDark())
+        {
+            SetMsgHandled(FALSE);
+            return FALSE;
+        }
+        CRect rc;
+        GetClientRect(&rc);
+        dc.FillSolidRect(&rc, Colors::WindowBackground());
+        return TRUE;
+    }
+
+    // Fond + texte de toutes les colonnes en theme sombre, dessines entierement a la
+    // main via un handler WM_PAINT direct (BeginPaint/EndPaint), PAS via NM_CUSTOMDRAW.
+    // Confirme empiriquement (plusieurs marqueurs de debug temporaires, retires) :
+    // 1. Poser SetTextColor/SetBkColor sur le HDC de NM_CUSTOMDRAW puis renvoyer
+    //    CDRF_DODEFAULT (technique generique documentee par Microsoft pour Header,
+    //    cf. brief) n'a AUCUN effet visuel ici, que le header reste associe a
+    //    "DarkMode_Explorer" (rendu via DrawThemeBackground/DrawThemeText, qui
+    //    ignorent le DC) ou que ce theme soit retire (le rendu "classique" qui prend
+    //    le relais peint sa propre face 3D COLOR_BTNFACE + texte noir, tout aussi
+    //    indifferent au DC).
+    // 2. Renvoyer CDRF_NOTIFYITEMDRAW a CDDS_PREPAINT pour dessiner item par item
+    //    (technique standard pour ListView/TreeView/Toolbar, cf. doc Microsoft "About
+    //    Custom Draw") ne fonctionne PAS pour ce controle Header : aucune notification
+    //    CDDS_ITEMPREPAINT n'est jamais recue (seul CDDS_PREPAINT arrive).
+    // 3. Un dessin manuel complet de toutes les colonnes DANS CDDS_PREPAINT (avec
+    //    CDRF_SKIPDEFAULT) est bien execute — verifie par GetPixel() juste apres le
+    //    FillSolidRect, qui confirme la bonne couleur DANS le HDC fourni par la
+    //    notification — mais reste SANS AUCUN EFFET sur le rendu final a l'ecran
+    //    (verifie par capture d'ecran reelle avec confirmation WindowFromPoint que le
+    //    pixel appartient bien a notre fenetre, pas a une fenetre superposee). Le HDC
+    //    fourni par NM_CUSTOMDRAW pour ce controle semble etre un tampon distinct de
+    //    celui reellement blite a l'ecran (double-buffering interne de comctl32 v6
+    //    pour les controles avec visual styles), rendant NM_CUSTOMDRAW inutilisable
+    //    ici pour modifier le rendu visible, quelle que soit la valeur renvoyee.
+    // Un WM_PAINT gere directement (BeginPaint/EndPaint sur le HDC reel de la fenetre,
+    // sans jamais appeler le traitement par defaut) contourne ce probleme.
+    void OnPaint(CDCHandle dcIn)
+    {
+        if (!ThemeManager::Get().IsDark())
+        {
+            SetMsgHandled(FALSE);
+            return;
+        }
+
+        if (dcIn.IsNull())
+        {
+            CPaintDC paintDc(m_hWnd);
+            PaintHeaderDark(CDCHandle(paintDc.m_hDC));
+        }
+        else
+        {
+            PaintHeaderDark(dcIn);
+        }
+    }
+
+    void PaintHeaderDark(CDCHandle dc)
+    {
+        CRect clip;
+        GetClientRect(&clip);
+        dc.FillSolidRect(&clip, Colors::WindowBackground());
+
+        int count = GetItemCount();
+        for (int i = 0; i < count; ++i)
+        {
+            CRect itemRect;
+            if (!GetItemRect(i, &itemRect))
+                continue;
+
+            wchar_t text[256] = {};
+            HDITEM item = {};
+            item.mask = HDI_TEXT | HDI_FORMAT;
+            item.pszText = text;
+            item.cchTextMax = _countof(text) - 1;
+            GetItem(i, &item);
+
+            unsigned align = DT_LEFT;
+            switch (item.fmt & HDF_JUSTIFYMASK)
+            {
+            case HDF_CENTER: align = DT_CENTER; break;
+            case HDF_RIGHT:  align = DT_RIGHT;  break;
+            default: break;
+            }
+
+            CRect textRect(itemRect);
+            textRect.DeflateRect(6, 0);
+            dc.SetTextColor(Colors::Text());
+            dc.SetBkMode(TRANSPARENT);
+            dc.DrawText(text, -1, &textRect, align | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+
+        Windows10Workaround();
+    }
 
     // on windows 10 listview headers are missing depth, we manually draw them to compensate
     void Windows10Workaround()
