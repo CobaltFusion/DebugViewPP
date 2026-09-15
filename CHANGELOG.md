@@ -16,6 +16,7 @@
 - **Menu Thème regroupé** : les entrées Auto/Dark/Light, auparavant mélangées au menu **Options**, sont désormais dans un sous-menu dédié **View > Themes**, avec le reste des réglages d'affichage.
 - **Onglet actif** de la bande d'onglets restylé en thème sombre, dans un esprit proche de l'Explorateur de fichiers Windows 11 : fond gris moyen distinct du fond général, sans biseau 3D clair, texte bien contrasté.
 - **Correctif** : le texte de la barre d'état clignotait fortement (dans les deux thèmes) — le rafraîchissement périodique renvoyait la même valeur en continu, forçant un repaint inutile à chaque cycle d'inactivité de la boucle de messages.
+- **Correctif** : le texte des lignes à fond de couleur généré dynamiquement (couleurs par processus, correspondance automatique de filtre) restait dans la couleur de texte fixe du thème — illisible quand ce fond était clair en thème sombre. La couleur du texte (noir ou blanc) est désormais calculée selon le contraste réel avec son propre fond.
 - Respecte toujours le mode **Contraste élevé** de Windows, y compris lors d'une bascule à chaud pendant l'exécution.
 
 ## v1.22.0.0 — 2026-09-10
