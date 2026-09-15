@@ -180,9 +180,36 @@ public:
         bool dark = ThemeManager::Get().IsDark();
         m_hbrBackground.CreateSolidBrush(dark ? Colors::WindowBackground() : ::GetSysColor(COLOR_WINDOW));
         m_clrTextInactiveTab = dark ? Colors::Text() : ::GetSysColor(COLOR_GRAYTEXT);
+        m_clrSelectedTab = dark ? RGB(51, 51, 51) : ::GetSysColor(COLOR_BTNFACE);
 
         if (IsWindow())
             Invalidate();
+    }
+
+    // Neutralise les biseaux 3D clairs (bordure de l'onglet actif, filet de separation
+    // entre onglets inactifs, bandeau de jonction bas) pour un rendu plat coherent avec
+    // le fond sombre — compromis visuel inspire de l'Explorateur de fichiers Windows 11
+    // (pas de vrais coins arrondis/animations, hors de portee de ce controle GDI/comctl32).
+    // Pas de piege CRTP : InitializeDrawStruct est appelee via pT->InitializeDrawStruct(...)
+    // (CustomTabCtrl.h:3888), un appel de methode CRTP standard qui resout correctement
+    // vers cette redefinition sans avoir besoin de redeclarer de message map.
+    void InitializeDrawStruct(LPNMCTCCUSTOMDRAW lpNMCustomDraw)
+    {
+        CDotNetTabCtrlImpl<CDarkTabCtrl, SelectedTabItem>::InitializeDrawStruct(lpNMCustomDraw);
+
+        if (!ThemeManager::Get().IsDark())
+            return;
+
+        lpNMCustomDraw->clrTextSelected = Colors::Text();
+        lpNMCustomDraw->clrBtnFace = Colors::WindowBackground();
+        lpNMCustomDraw->clrBtnHighlight = Colors::WindowBackground();
+        lpNMCustomDraw->clrBtnShadow = Colors::Separator();
+        // clrBtnText delibegrement laisse a Colors::Text() (deja fixe indirectement par
+        // le comportement par defaut sur ce champ precis) : il sert aussi de couleur de
+        // texte pour les boutons fermer/defilement dans DrawBackground (DotNetTabCtrl.h:319),
+        // le laisser clair les garde lisibles. Consequence acceptee : un liseret d'1px reste
+        // visible sur un bord de l'onglet actif (DrawItem_TabSelected, DotNetTabCtrl.h:454) —
+        // compromis, pas un vrai borderless.
     }
 };
 
