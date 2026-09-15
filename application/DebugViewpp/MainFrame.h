@@ -109,6 +109,59 @@ public:
     }
 };
 
+// Sur-classe CCommandBarCtrl (menu + boutons de la barre de menu, dessinés entièrement par
+// WTL, pas par le rendu de menu natif Windows) pour forcer la couleur du texte en theme
+// sombre. Sur ce systeme, m_bFlatMenus (CCommandBarCtrlImplBase, pilote par le parametre
+// systeme SPI_GETFLATMENU, hors du controle de ce projet) est actif : pour l'etat normal
+// (actif, non survole, non desactive), CCommandBarCtrlImpl<T>::OnParentCustomDraw (atlctrlw.h)
+// appelle deja _ParentCustomDrawHelper avec clrText jamais explicitement fixe (reste au noir
+// par defaut COMCTL32) et pose bHandled=TRUE — donc un override subordonne a `!bHandled` ne
+// s'execute jamais. On rejoue cet etat precis nous-memes (memes conditions CDIS_* que la base)
+// avec Colors::Text(), et on delegue tout le reste (Light, survol, desactive — deja corrects
+// via COLOR_HIGHLIGHTTEXT / COLOR_GRAYTEXT) a l'implementation de base, inchangee.
+// Un BEGIN_MSG_MAP/ALT_MSG_MAP(1) propre est indispensable : le NOTIFY_CODE_HANDLER(NM_CUSTOMDRAW, ...)
+// genere par la macro dans la classe de base appelle OnParentCustomDraw(...) de facon non-virtuelle,
+// resolue a la compilation dans la portee de CCommandBarCtrlImpl<T> — le masquage de nom seul (sans
+// redeclarer la map ici) ne suffit pas a faire dispatcher vers notre override.
+class CDarkCommandBarCtrl : public CCommandBarCtrlImpl<CDarkCommandBarCtrl>
+{
+public:
+    BEGIN_MSG_MAP(CDarkCommandBarCtrl)
+        CHAIN_MSG_MAP(CCommandBarCtrlImpl<CDarkCommandBarCtrl>)
+        ALT_MSG_MAP(1)
+            NOTIFY_CODE_HANDLER(NM_CUSTOMDRAW, OnParentCustomDraw)
+            CHAIN_MSG_MAP_ALT(CCommandBarCtrlImpl<CDarkCommandBarCtrl>, 1)
+        ALT_MSG_MAP(2)
+            CHAIN_MSG_MAP_ALT(CCommandBarCtrlImpl<CDarkCommandBarCtrl>, 2)
+        ALT_MSG_MAP(3)
+            CHAIN_MSG_MAP_ALT(CCommandBarCtrlImpl<CDarkCommandBarCtrl>, 3)
+    END_MSG_MAP()
+
+    LRESULT OnParentCustomDraw(int idCtrl, LPNMHDR pnmh, BOOL& bHandled)
+    {
+        LRESULT lRet = CCommandBarCtrlImpl<CDarkCommandBarCtrl>::OnParentCustomDraw(idCtrl, pnmh, bHandled);
+
+        if (ThemeManager::Get().IsDark() && pnmh->hwndFrom == this->m_hWnd)
+        {
+            LPNMTBCUSTOMDRAW lpTBCustomDraw = reinterpret_cast<LPNMTBCUSTOMDRAW>(pnmh);
+            if (lpTBCustomDraw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
+            {
+                bool bDisabled = (lpTBCustomDraw->nmcd.uItemState & CDIS_DISABLED) == CDIS_DISABLED;
+                bool bHotOrSelected = (lpTBCustomDraw->nmcd.uItemState & (CDIS_HOT | CDIS_SELECTED)) != 0;
+                if (!bDisabled && !bHotOrSelected)
+                {
+                    lpTBCustomDraw->clrText = Colors::Text();
+                    _ParentCustomDrawHelper(lpTBCustomDraw);
+                    lRet = CDRF_SKIPDEFAULT;
+                    bHandled = TRUE;
+                }
+            }
+        }
+
+        return lRet;
+    }
+};
+
 class CMainFrame : public CTabbedFrameImpl<CMainFrame, CDotNetTabCtrl<SelectedTabItem>>,
                    public CUpdateUI<CMainFrame>,
                    public ExceptionHandler<CMainFrame, std::exception>,
@@ -299,7 +352,7 @@ private:
     void WriteDriverFromResource();
     void RemoveDriver();
 
-    CCommandBarCtrl m_cmdBar;
+    CDarkCommandBarCtrl m_cmdBar;
     CDarkStatusBarCtrl m_statusBar;
     HBRUSH m_statusBarBrush = nullptr;
     CDarkRebarSubclass m_rebarSubclass;
