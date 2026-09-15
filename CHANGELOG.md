@@ -12,6 +12,7 @@
 - **Correctif** : la vue de logs n'affichait plus aucune ligne (régression introduite par le rendu owner-draw de la barre d'état) — le gestionnaire de dessin de la barre d'état interceptait par erreur tous les messages de dessin des lignes, y compris ceux de la vue de logs.
 - **Barre de menu** (`File`, `Log`, `View`, `Options`, `Help`) désormais lisible en thème sombre — le texte restait noir car le contrôle de barre de menu dessine lui-même ses items et ne fixait jamais explicitement sa couleur de texte pour l'état normal.
 - **Bande d'onglets de vues** désormais sombre : fond et texte des onglets inactifs thémés (l'onglet actif conserve pour l'instant son rendu clair natif, contrasté et lisible).
+- **En-tête de colonnes** de la vue de logs (`Line`, `Time`, `PID`, `Process`, `Message`) désormais sombre : fond et texte des libellés, jusque-là insensibles au thème car ce contrôle ignore les couleurs posées sur son contexte de dessin — corrigé par un rendu manuel complet lors du repaint.
 - Respecte toujours le mode **Contraste élevé** de Windows, y compris lors d'une bascule à chaud pendant l'exécution.
 
 ## v1.22.0.0 — 2026-09-10
