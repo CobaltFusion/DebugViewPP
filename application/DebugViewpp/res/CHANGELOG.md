@@ -19,6 +19,8 @@
 - **Correctif** : le texte des lignes à fond de couleur généré dynamiquement (couleurs par processus, correspondance automatique de filtre) restait dans la couleur de texte fixe du thème — illisible quand ce fond était clair en thème sombre. La couleur du texte (noir ou blanc) est désormais calculée selon le contraste réel avec son propre fond.
 - **Correctif** : les menus déroulants (`File`, `Log`, `View`, `Options`, `Help`) restaient figés au thème actif au démarrage de l'application, quel que soit le sens du changement effectué ensuite.
 - **Correctif** : après un changement de thème à chaud, certains panneaux de la barre d'état restaient bloqués sur l'ancien rendu (fond et texte).
+- **Correctif** : en thème forcé **Light** sur un OS en Dark, les menus déroulants (`File`, `Log`, `View`, `Options`, `Help`) restaient rendus en sombre — l'API privée utilisée ne suffisait pas à empêcher un popup de suivre le thème de l'OS, corrigé en utilisant le mode dédié `PreferredAppMode::ForceLight`.
+- **Correctif** : les légendes **"Find: "/"Filter: "** du bandeau ReBar gardaient un fond blanc résiduel en thème sombre — leur fond de légende était figé au moment de leur création (avant le premier rafraîchissement de thème) et n'était pas mis à jour rétroactivement par le changement de couleur global du contrôle.
 - Respecte toujours le mode **Contraste élevé** de Windows, y compris lors d'une bascule à chaud pendant l'exécution.
 
 ## v1.22.0.0 — 2026-09-10

@@ -3,6 +3,6 @@
     <?define ProductVersion.Major="1" ?> 
     <?define ProductVersion.Minor="23" ?> 
     <?define ProductVersion.Revision="0" ?> 
-    <?define ProductVersion.Build="11" ?> 
-    <?define ProductVersion="1.23.0.11" ?> 
+    <?define ProductVersion.Build="13" ?>
+    <?define ProductVersion="1.23.0.13" ?>
 </Include> 
