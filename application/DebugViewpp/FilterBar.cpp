@@ -265,21 +265,42 @@ LRESULT CFilterBar::OnButtonCustomDraw(LPNMHDR pnmh)
     }
 
     LPNMCUSTOMDRAW pcd = reinterpret_cast<LPNMCUSTOMDRAW>(pnmh);
-    switch (pcd->dwDrawStage)
+    if (pcd->dwDrawStage != CDDS_PREPAINT)
+        return CDRF_DODEFAULT;
+
+    // Peinture complete du bouton : DarkMode_Explorer seul (SetWindowTheme, sans
+    // owner-draw) laisse un fond sombre correct mais dessine sa bordure en blanc
+    // quasi pur (255,255,255 / 240,240,240 mesures) sur ce PUSHBUTTON — un defaut
+    // connu de ce theme prive applique aux boutons sans peinture dediee.
+    CDCHandle dc(pcd->hdc);
+    CRect rc(pcd->rc);
+    bool pressed = (pcd->uItemState & CDIS_SELECTED) != 0;
+    bool hot = (pcd->uItemState & CDIS_HOT) != 0;
+    COLORREF face = pressed ? RGB(40, 40, 40) : hot ? RGB(65, 65, 65) : RGB(51, 51, 51);
+
+    dc.FillSolidRect(&rc, face);
+    CPen pen;
+    pen.CreatePen(PS_SOLID, 1, Colors::Separator());
+    HPEN hOldPen = dc.SelectPen(pen);
+    HBRUSH hOldBrush = dc.SelectStockBrush(NULL_BRUSH);
+    dc.Rectangle(&rc);
+    dc.SelectPen(hOldPen);
+    dc.SelectBrush(hOldBrush);
+
+    WCHAR text[64] = {};
+    ::GetWindowTextW(pcd->hdr.hwndFrom, text, 64);
+    dc.SetBkMode(TRANSPARENT);
+    dc.SetTextColor(Colors::Text());
+    dc.DrawText(text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    if (pcd->uItemState & CDIS_FOCUS)
     {
-    case CDDS_PREPAINT:
-        return CDRF_NOTIFYPOSTPAINT;
-    case CDDS_POSTPAINT:
-        if (pcd->uItemState & CDIS_FOCUS)
-        {
-            CRect rc(pcd->rc);
-            rc.DeflateRect(3, 3);
-            ::DrawFocusRect(pcd->hdc, &rc);
-        }
-        return CDRF_DODEFAULT;
-    default:
-        return CDRF_DODEFAULT;
+        CRect focusRc(rc);
+        focusRc.DeflateRect(3, 3);
+        ::DrawFocusRect(pcd->hdc, &focusRc);
     }
+
+    return CDRF_SKIPDEFAULT;
 }
 
 void CFilterBar::OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
