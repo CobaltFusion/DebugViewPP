@@ -1624,6 +1624,8 @@ void CMainFrame::ApplyRebarTheme()
         return;
 
     const bool dark = ThemeManager::Get().IsDark();
+    const COLORREF bkColor = dark ? Colors::WindowBackground() : ::GetSysColor(COLOR_BTNFACE);
+    const COLORREF textColor = dark ? Colors::Text() : ::GetSysColor(COLOR_BTNTEXT);
 
     if (dark)
     {
@@ -1633,22 +1635,35 @@ void CMainFrame::ApplyRebarTheme()
         // du ReBar — RB_SETTEXTCOLOR suit la même désactivation par cohérence,
         // sans supposer qu'elle lui soit indispensable (non documenté).
         ::SetWindowTheme(m_hWndToolBar, L"", L"");
-        ::SendMessage(m_hWndToolBar, RB_SETBKCOLOR, 0,
-                      static_cast<LPARAM>(Colors::WindowBackground()));
-        ::SendMessage(m_hWndToolBar, RB_SETTEXTCOLOR, 0,
-                      static_cast<LPARAM>(Colors::Text()));
+        ::SendMessage(m_hWndToolBar, RB_SETBKCOLOR, 0, static_cast<LPARAM>(bkColor));
+        ::SendMessage(m_hWndToolBar, RB_SETTEXTCOLOR, 0, static_cast<LPARAM>(textColor));
     }
     else
     {
         // Restaurer les couleurs pendant que le style visuel est encore
         // désactivé, afin que le fallback non thémé reste clair et cohérent
         // avant de rétablir le style visuel par défaut de la classe.
-        ::SendMessage(m_hWndToolBar, RB_SETBKCOLOR, 0,
-                      static_cast<LPARAM>(::GetSysColor(COLOR_BTNFACE)));
-        ::SendMessage(m_hWndToolBar, RB_SETTEXTCOLOR, 0,
-                      static_cast<LPARAM>(::GetSysColor(COLOR_BTNTEXT)));
+        ::SendMessage(m_hWndToolBar, RB_SETBKCOLOR, 0, static_cast<LPARAM>(bkColor));
+        ::SendMessage(m_hWndToolBar, RB_SETTEXTCOLOR, 0, static_cast<LPARAM>(textColor));
         ::SetWindowTheme(m_hWndToolBar, nullptr, nullptr);
     }
+
+    // RB_SETBKCOLOR (doc Microsoft) ne s'applique qu'aux bandes ajoutées APRES son
+    // envoi — les bandes "Find: "/"Filter: " sont créées dans OnCreate avant le
+    // premier ApplyRebarTheme (déclenché par ThemeManager::Attach), donc leur fond
+    // de légende reste figé au blanc d'origine sans ce forçage explicite par bande.
+    CReBarCtrl rebar(m_hWndToolBar);
+    const int bandCount = rebar.GetBandCount();
+    for (int i = 0; i < bandCount; ++i)
+    {
+        REBARBANDINFO rbbi = {};
+        rbbi.cbSize = sizeof(rbbi);
+        rbbi.fMask = RBBIM_COLORS;
+        rbbi.clrFore = textColor;
+        rbbi.clrBack = bkColor;
+        rebar.SetBandInfo(i, &rbbi);
+    }
+
     // Pas de RedrawWindow ici — l'invalidation est unique et centralisée
     // en fin de CMainFrame::OnThemeRefresh().
 }
