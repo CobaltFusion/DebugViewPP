@@ -26,7 +26,10 @@ BOOL CFilterBar::PreTranslateMessage(MSG* pMsg)
 
 BOOL CFilterBar::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
 {
-    DlgResize_Init();
+    // Sans gripper : bande ReBar de taille fixe (LockBands(true) dans OnCreate), le
+    // grip de redimensionnement (SCROLLBAR 17x17 dans le coin) n'a aucune utilite et
+    // reste toujours gris classique, jamais affecte par le theme sombre.
+    DlgResize_Init(false);
 
     RefreshThemeResources();
 
@@ -88,14 +91,19 @@ void CFilterBar::RefreshThemeResources()
 
 BOOL CFilterBar::OnEraseBkgnd(CDCHandle dc)
 {
-    if (!ThemeManager::Get().IsDark() || !m_darkBrush)
-    {
-        SetMsgHandled(FALSE);
-        return FALSE; // laisse le traitement système par défaut peindre le fond clair
-    }
     CRect rc;
     GetClientRect(&rc);
-    dc.FillRect(&rc, m_darkBrush);
+    if (ThemeManager::Get().IsDark() && m_darkBrush)
+    {
+        dc.FillRect(&rc, m_darkBrush);
+    }
+    else
+    {
+        // Le fond système par défaut d'un dialogue est COLOR_BTNFACE (gris classique),
+        // pas blanc — visible entre les cases à cocher si on laisse le traitement
+        // système par défaut peindre le fond en Light.
+        dc.FillSolidRect(&rc, ::GetSysColor(COLOR_WINDOW));
+    }
     return TRUE;
 }
 
@@ -231,16 +239,21 @@ LRESULT CFilterBar::OnCtlColorCheckbox(UINT /*uMsg*/, WPARAM wParam, LPARAM lPar
         hCtrl == GetDlgItem(IDC_QUICKFILTER_TRACK)     ||
         hCtrl == GetDlgItem(IDC_QUICKFILTER_STOP);
 
-    if (isOurCheckbox && ThemeManager::Get().IsDark() && m_darkBrush)
+    if (!isOurCheckbox)
     {
-        CDCHandle dc(reinterpret_cast<HDC>(wParam));
-        dc.SetTextColor(Colors::Text());
-        dc.SetBkColor(Colors::WindowBackground());
-        return reinterpret_cast<LRESULT>(m_darkBrush);
+        SetMsgHandled(FALSE);
+        return 0;
     }
 
-    SetMsgHandled(FALSE);
-    return 0;
+    // Le fond par défaut (WM_CTLCOLORBTN non traité) est le pinceau du dialogue,
+    // COLOR_BTNFACE (gris classique) — jamais blanc — d'où le fond gris visible
+    // derrière le texte des cases à cocher en Light si on delegue au systeme.
+    bool dark = ThemeManager::Get().IsDark() && m_darkBrush;
+    CDCHandle dc(reinterpret_cast<HDC>(wParam));
+    dc.SetTextColor(dark ? Colors::Text() : ::GetSysColor(COLOR_WINDOWTEXT));
+    dc.SetBkColor(dark ? Colors::WindowBackground() : ::GetSysColor(COLOR_WINDOW));
+    return dark ? reinterpret_cast<LRESULT>(m_darkBrush)
+                : reinterpret_cast<LRESULT>(::GetSysColorBrush(COLOR_WINDOW));
 }
 
 LRESULT CFilterBar::OnButtonCustomDraw(LPNMHDR pnmh)

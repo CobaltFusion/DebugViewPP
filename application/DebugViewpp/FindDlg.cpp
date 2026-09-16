@@ -22,7 +22,10 @@ BOOL CFindDlg::PreTranslateMessage(MSG* pMsg)
 
 BOOL CFindDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
 {
-    DlgResize_Init();
+    // Sans gripper : bande ReBar de taille fixe (LockBands(true) dans OnCreate), le
+    // grip de redimensionnement (SCROLLBAR 17x17 dans le coin) n'a aucune utilite et
+    // reste toujours gris classique, jamais affecte par le theme sombre.
+    DlgResize_Init(false);
 
     RefreshThemeResources();
 
@@ -75,14 +78,19 @@ void CFindDlg::RefreshThemeResources()
 
 BOOL CFindDlg::OnEraseBkgnd(CDCHandle dc)
 {
-    if (!ThemeManager::Get().IsDark() || !m_darkBrush)
-    {
-        SetMsgHandled(FALSE);
-        return FALSE; // laisse le traitement système par défaut peindre le fond clair
-    }
     CRect rc;
     GetClientRect(&rc);
-    dc.FillRect(&rc, m_darkBrush);
+    if (ThemeManager::Get().IsDark() && m_darkBrush)
+    {
+        dc.FillRect(&rc, m_darkBrush);
+    }
+    else
+    {
+        // Le fond système par défaut d'un dialogue est COLOR_BTNFACE (gris classique),
+        // pas blanc — visible entre les cases à cocher si on laisse le traitement
+        // système par défaut peindre le fond en Light.
+        dc.FillSolidRect(&rc, ::GetSysColor(COLOR_WINDOW));
+    }
     return TRUE;
 }
 

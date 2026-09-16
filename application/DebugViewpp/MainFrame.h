@@ -94,17 +94,17 @@ public:
         MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseBkgnd)
     END_MSG_MAP()
 
-    LRESULT OnEraseBkgnd(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& bHandled)
+    LRESULT OnEraseBkgnd(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& /*bHandled*/)
     {
-        if (!ThemeManager::Get().IsDark())
-        {
-            bHandled = FALSE; // conserve le rendu Light natif inchange
-            return 0;
-        }
+        // Uniformise aussi la gouttière en Light (chrome ReBar natif gris/lavande
+        // sous style visuel, distinct du blanc du reste de l'appli) — sans risque
+        // pour les boutons/cases à cocher : ce sont des HWND enfants séparés qui se
+        // redessinent eux-mêmes par-dessus via leur propre style visuel.
         CDCHandle dc(reinterpret_cast<HDC>(wParam));
         CRect rc;
         GetClientRect(&rc);
-        dc.FillSolidRect(&rc, Colors::WindowBackground());
+        COLORREF bkColor = ThemeManager::Get().IsDark() ? Colors::WindowBackground() : ::GetSysColor(COLOR_WINDOW);
+        dc.FillSolidRect(&rc, bkColor);
         return 1;
     }
 };
