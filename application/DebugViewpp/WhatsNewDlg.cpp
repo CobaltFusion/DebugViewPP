@@ -78,7 +78,6 @@ std::string CWhatsNewDlg::MdToRtf(const std::wstring& md)
     Style cur = Style::Normal;
 
     auto applyStyle = [&](Style s) {
-        if (s == cur) return;
         cur = s;
         switch (s) {
         case Style::H1:     rtf += "\\pard\\fs22\\cf1\\b ";   break;
@@ -182,23 +181,28 @@ BOOL CWhatsNewDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
         const char* pData = static_cast<const char*>(LockResource(hGlobal));
         DWORD dwSize = SizeofResource(_AtlBaseModule.GetResourceInstance(), hRes);
 
-        // UTF-8 → wstring
-        int wlen = MultiByteToWideChar(CP_UTF8, 0, pData, static_cast<int>(dwSize), nullptr, 0);
-        std::wstring wmd(wlen, L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, pData, static_cast<int>(dwSize), wmd.data(), wlen);
+        // hGlobal/pData peuvent etre nuls si la ressource est manquante/corrompue
+        // (ex: strippee par l'etape de packing UPX en post-build)
+        if (hGlobal && pData && dwSize > 0)
+        {
+            // UTF-8 → wstring
+            int wlen = MultiByteToWideChar(CP_UTF8, 0, pData, static_cast<int>(dwSize), nullptr, 0);
+            std::wstring wmd(wlen, L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, pData, static_cast<int>(dwSize), wmd.data(), wlen);
 
-        // Markdown → RTF
-        std::string rtf = MdToRtf(wmd);
+            // Markdown → RTF
+            std::string rtf = MdToRtf(wmd);
 
-        // Injecter dans le RichEdit ({ST_DEFAULT, CP_ACP} = auto-detect RTF)
-        SETTEXTEX stx = { ST_DEFAULT, CP_ACP };
-        m_richEdit.SendMessage(EM_SETTEXTEX, reinterpret_cast<WPARAM>(&stx),
-            reinterpret_cast<LPARAM>(rtf.c_str()));
+            // Injecter dans le RichEdit ({ST_DEFAULT, CP_ACP} = auto-detect RTF)
+            SETTEXTEX stx = { ST_DEFAULT, CP_ACP };
+            m_richEdit.SendMessage(EM_SETTEXTEX, reinterpret_cast<WPARAM>(&stx),
+                reinterpret_cast<LPARAM>(rtf.c_str()));
 
-        // EM_SETTEXTEX laisse le caret en fin de texte (scroll vers le bas) ;
-        // on le replace au debut pour un affichage aligne en haut, sans selection
-        m_richEdit.SetSel(0, 0);
-        m_richEdit.SendMessage(EM_SCROLLCARET, 0, 0);
+            // EM_SETTEXTEX laisse le caret en fin de texte (scroll vers le bas) ;
+            // on le replace au debut pour un affichage aligne en haut, sans selection
+            m_richEdit.SetSel(0, 0);
+            m_richEdit.SendMessage(EM_SCROLLCARET, 0, 0);
+        }
     }
 
     // Le focus par defaut irait au RichEdit (premier WS_TABSTOP), montrant un

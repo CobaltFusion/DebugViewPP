@@ -156,27 +156,29 @@ void CFilterBar::Enable(bool enable)
 }
 
 // Preprocess "mot1 AND mot2" → "(?=.*mot1)(?=.*mot2)" for validation
-static std::string PreprocessAndFilter(const std::wstring& wide)
+// Operates on std::wstring/std::wregex throughout to avoid lossy wchar_t->char
+// narrowing, which corrupted non-ASCII (e.g. accented) filter text.
+static std::wstring PreprocessAndFilter(const std::wstring& wide)
 {
-    std::string narrow(wide.begin(), wide.end());
-    std::string upper = narrow;
-    std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
+    std::wstring upper = wide;
+    std::transform(upper.begin(), upper.end(), upper.begin(),
+                   [](wchar_t c) { return static_cast<wchar_t>(::towupper(c)); });
 
-    const std::string sep = " AND ";
-    std::vector<std::string> terms;
+    const std::wstring sep = L" AND ";
+    std::vector<std::wstring> terms;
     size_t pos = 0, upperPos = 0;
     while (true)
     {
         size_t found = upper.find(sep, upperPos);
-        if (found == std::string::npos) { terms.push_back(narrow.substr(pos)); break; }
-        terms.push_back(narrow.substr(pos, found - pos));
+        if (found == std::wstring::npos) { terms.push_back(wide.substr(pos)); break; }
+        terms.push_back(wide.substr(pos, found - pos));
         pos = found + sep.size();
         upperPos = pos;
     }
     if (terms.size() <= 1)
-        return narrow;
-    std::string result;
-    for (auto& t : terms) if (!t.empty()) result += "(?=.*" + t + ")";
+        return wide;
+    std::wstring result;
+    for (auto& t : terms) if (!t.empty()) result += L"(?=.*" + t + L")";
     return result;
 }
 
@@ -185,10 +187,10 @@ bool CFilterBar::ValidateRegex() const
     auto text = Win32::GetDlgItemText(*this, IDC_QUICKFILTER_TEXT);
     if (text.empty())
         return true;
-    std::string processed = PreprocessAndFilter(text);
+    std::wstring processed = PreprocessAndFilter(text);
     try
     {
-        std::regex re(processed, std::regex::ECMAScript | std::regex::icase);
+        std::wregex re(processed, std::regex::ECMAScript | std::regex::icase);
         return true;
     }
     catch (const std::regex_error&)
@@ -261,8 +263,11 @@ LRESULT CFilterBar::OnCtlColorCheckbox(UINT /*uMsg*/, WPARAM wParam, LPARAM lPar
     // COLOR_BTNFACE (gris classique) — jamais blanc — d'où le fond gris visible
     // derrière le texte des cases à cocher en Light si on delegue au systeme.
     bool dark = ThemeManager::Get().IsDark() && m_darkBrush;
+    bool enabled = ::IsWindowEnabled(hCtrl) != FALSE;
     CDCHandle dc(reinterpret_cast<HDC>(wParam));
-    dc.SetTextColor(dark ? Colors::Text() : ::GetSysColor(COLOR_WINDOWTEXT));
+    COLORREF textColor = enabled ? (dark ? Colors::Text() : ::GetSysColor(COLOR_WINDOWTEXT))
+                                  : ::GetSysColor(COLOR_GRAYTEXT);
+    dc.SetTextColor(textColor);
     dc.SetBkColor(dark ? Colors::ChromeBackground() : ::GetSysColor(COLOR_WINDOW));
     return dark ? reinterpret_cast<LRESULT>(m_darkBrush)
                 : reinterpret_cast<LRESULT>(::GetSysColorBrush(COLOR_WINDOW));

@@ -154,7 +154,8 @@ LRESULT CFindDlg::OnButtonCustomDraw(LPNMHDR pnmh)
     bool pressed = (pcd->uItemState & CDIS_SELECTED) != 0;
     bool hot = (pcd->uItemState & CDIS_HOT) != 0;
     bool disabled = (pcd->uItemState & CDIS_DISABLED) != 0;
-    COLORREF face = disabled ? RGB(45, 45, 45) : pressed ? RGB(40, 40, 40) : hot ? RGB(65, 65, 65) : RGB(51, 51, 51);
+    COLORREF face = disabled ? RGB(35, 35, 35) : pressed ? RGB(40, 40, 40) : hot ? RGB(65, 65, 65) : RGB(51, 51, 51);
+    COLORREF textColor = disabled ? RGB(120, 120, 120) : Colors::Text();
 
     dc.FillSolidRect(&rc, face);
     CPen pen;
@@ -168,7 +169,7 @@ LRESULT CFindDlg::OnButtonCustomDraw(LPNMHDR pnmh)
     WCHAR text[64] = {};
     ::GetWindowTextW(pcd->hdr.hwndFrom, text, 64);
     dc.SetBkMode(TRANSPARENT);
-    dc.SetTextColor(Colors::Text());
+    dc.SetTextColor(textColor);
     dc.DrawText(text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     if (pcd->uItemState & CDIS_FOCUS)
@@ -181,10 +182,18 @@ LRESULT CFindDlg::OnButtonCustomDraw(LPNMHDR pnmh)
     return CDRF_SKIPDEFAULT;
 }
 
-void CFindDlg::OnNext(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/) const
+void CFindDlg::OnNext(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
 {
-    // IDOK (Enter key) also routes here via IsDialogMessage, independently of
-    // IDC_NEXT's EnableWindow state — gate explicitly so Enter can't bypass it.
+    // If a debounced search from a recent keystroke is still pending, cancel it
+    // and search synchronously with the current text instead of gating on a
+    // stale m_hasMatch left over from the previous search text — IDOK/Enter
+    // routes here via IsDialogMessage independently of IDC_NEXT's EnableWindow
+    // state, so it can otherwise race ahead of the 150ms debounce.
+    if (KillTimer(kFindDebounceTimerId))
+    {
+        UpdateButtonStates(m_mainFrame.FindNext(Win32::GetDlgItemText(*this, IDC_TEXT)));
+        return;
+    }
     if (!m_hasMatch)
         return;
     m_mainFrame.FindNext(Win32::GetDlgItemText(*this, IDC_TEXT));

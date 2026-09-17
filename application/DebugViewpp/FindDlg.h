@@ -57,7 +57,7 @@ public:
     void OnDestroy();
     BOOL OnInitDialog(CWindow wndFocus, LPARAM lInitParam);
     void OnPrevious(WORD /*wNotifyCode*/, WORD wID, HWND /*hWndCtl*/) const;
-    void OnNext(WORD /*wNotifyCode*/, WORD wID, HWND /*hWndCtl*/) const;
+    void OnNext(WORD /*wNotifyCode*/, WORD wID, HWND /*hWndCtl*/);
     void OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnTimer(UINT_PTR nIDEvent);
     void OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);

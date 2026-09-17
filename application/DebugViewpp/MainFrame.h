@@ -286,6 +286,27 @@ public:
     {
         UpdateLayout_ScrollToFit(rcTabItemArea);
     }
+
+    // Pas de piege CRTP : ContinueItemDrag (CustomTabCtrl.h:1210, aussi appele
+    // depuis CancelItemDrag) appelle deja pT->MoveItem(...), donc cette
+    // redefinition est correctement resolue sans relais supplementaire.
+    // Empeche un drag de deplacer un onglet reel sur/au-dela du "+" (toujours
+    // le dernier onglet, non fermable) : sans ce garde, ContinueItemDrag peut
+    // cibler l'emplacement du "+" via son hit-test et le repousser en
+    // avant-dernier, cassant l'invariant GetViewCount() == GetItemCount() - 1
+    // dont dependent AddPlusTab/OnSelChanging/OnBeginTabDrag (MainFrame.cpp).
+    BOOL MoveItem(size_t nFromIndex, size_t nToIndex, bool bUpdateSelection = true, bool bNotify = true)
+    {
+        size_t nCount = this->m_Items.GetCount();
+        if (nCount > 0)
+        {
+            size_t lastIndex = nCount - 1;
+            TItem* pLast = this->m_Items[lastIndex];
+            if (pLast && !pLast->CanClose() && (nToIndex >= lastIndex || nFromIndex >= lastIndex))
+                return FALSE;
+        }
+        return CDotNetTabCtrlImpl<CDarkTabCtrl, SelectedTabItem>::MoveItem(nFromIndex, nToIndex, bUpdateSelection, bNotify);
+    }
 };
 
 class CMainFrame : public CTabbedFrameImpl<CMainFrame, CDarkTabCtrl>,

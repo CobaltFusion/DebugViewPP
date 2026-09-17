@@ -9,6 +9,7 @@
 #include "CobaltFusion/stringbuilder.h"
 #include "CobaltFusion/dbgstream.h"
 #include "CobaltFusion/fusionassert.h"
+#include "CobaltFusion/Str.h"
 #include "Win32/Registry.h"
 #include "DebugViewppLib/Conversions.h"
 #include "DebugViewppLib/FileIO.h"
@@ -2278,7 +2279,8 @@ static std::string ConvertAndSyntax(const std::string& text)
 {
     // Split on " AND " (case-insensitive for the keyword)
     std::string upper = text;
-    std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
+    std::transform(upper.begin(), upper.end(), upper.begin(),
+                   [](unsigned char c) { return static_cast<char>(::toupper(c)); });
 
     const std::string sep = " AND ";
     std::vector<std::string> terms;
@@ -2353,7 +2355,7 @@ bool CLogView::RebuildQuickFilters()
         return true;
     }
 
-    std::string narrowText(m_quickFilterState.text.begin(), m_quickFilterState.text.end());
+    std::string narrowText = Str(m_quickFilterState.text).str();
     narrowText = ConvertAndSyntax(narrowText);
 
     try

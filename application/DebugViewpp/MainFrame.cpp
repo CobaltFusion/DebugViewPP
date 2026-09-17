@@ -536,7 +536,13 @@ bool CMainFrame::OnUpdate()
 
     if (m_displayPaused)
     {
-        // Lignes bufferisées — on continue à drainer la source mais sans dispatcher aux vues
+        // Lignes bufferisées — on continue à drainer la source mais sans dispatcher aux vues.
+        // Plafonne le backlog pour éviter une croissance mémoire illimitée si la pause dure
+        // sous fort volume de logs : au-delà de la limite, les buckets les plus anciens
+        // (déjà bufferisés, pas encore affichés) sont abandonnés.
+        constexpr size_t kMaxPausedBuckets = 200;
+        while (m_incomingMessages.size() > kMaxPausedBuckets)
+            m_incomingMessages.pop_front();
         if (!m_incomingMessages.empty())
             m_GuiExecutorClient->CallAfter(100ms, [this] { OnUpdate(); });
         return true;

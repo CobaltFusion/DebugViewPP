@@ -26,8 +26,11 @@ ThemePalette BuildThemePalette(ThemeKind kind, const SystemColors& s)
         p.quickFilterText         = s.highlightText;
         p.regexErrorBackground    = s.highlight;
         p.regexErrorText          = s.highlightText;
-        // Séparateur : 3:1 minimum avec window
-        p.separator               = s.buttonShadow;
+        // Séparateur : 3:1 minimum avec window (WCAG 2.1, non-text). Les couleurs HC
+        // viennent d'un thème OS arbitraire choisi par l'utilisateur : si buttonShadow
+        // n'atteint pas ce seuil pour ce thème précis, se rabattre sur windowText, dont
+        // le contraste avec window est lui garanti par la définition même du mode HC.
+        p.separator               = (ContrastRatio(s.buttonShadow, s.window) >= 3.0) ? s.buttonShadow : s.windowText;
     }
     else if (kind == ThemeKind::Dark)
     {

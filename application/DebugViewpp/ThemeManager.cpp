@@ -85,7 +85,7 @@ void ThemeManager::RequestRefresh(ThemeRefreshReason reasons)
     if (!m_mainHwnd)
     {
         m_environment = ReadEnvironment();
-        ThemeRefreshDecision decision = ResolveThemeRefresh(m_preference, m_kind, m_environment, reasons);
+        ThemeRefreshDecision decision = ResolveThemeRefresh(m_preference, m_kind, m_environment, m_pendingReasons);
 
         if (decision.mode != m_processMode) { m_processMode = decision.mode; m_compat.UpdateProcessMode(decision.mode); }
         m_kind = decision.kind;

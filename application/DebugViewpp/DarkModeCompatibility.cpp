@@ -57,7 +57,11 @@ void DarkModeCompatibility::LoadPrivateFunctions()
     PrivateApiFamily family = SelectPrivateApiFamily(m_buildNumber);
     if (family == PrivateApiFamily::None) return; // build inconnu → aucun appel privé
 
-    HMODULE hUxtheme = GetModuleHandleW(L"uxtheme.dll");
+    // LoadLibraryExW (pas GetModuleHandleW) : uxtheme.dll n'est charge que
+    // paresseusement par Windows au premier paint theme/OpenThemeData, il n'est
+    // pas garanti d'etre deja charge a ce stade. Jamais liberee (leak volontaire,
+    // pratique courante pour ces shims) pour garder les pointeurs de fonctions valides.
+    HMODULE hUxtheme = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!hUxtheme) return;
 
     m_fnAllowDarkModeForWindow = reinterpret_cast<FnAllowDarkModeForWindow>(
@@ -141,28 +145,30 @@ void DarkModeCompatibility::ApplyToControl(HWND hwnd, NativeControlRole role, Th
         m_fnAllowDarkModeForWindow(hwnd, dark ? TRUE : FALSE);
     }
 
+    // Rôles pris en charge par SetWindowTheme — filtré ici, avant tout appel,
+    // quel que soit l'état dark/capability (Toolbar en particulier ne doit
+    // jamais le recevoir, voir commentaire ci-dessus : auparavant ce filtre ne
+    // s'appliquait qu'en mode Dark+capable, laissant passer un appel
+    // inconditionnel en mode Light).
+    switch (role)
+    {
+    case NativeControlRole::ListView:
+    case NativeControlRole::Header:
+    case NativeControlRole::Edit:
+    case NativeControlRole::Button:
+    case NativeControlRole::StatusBar:
+        break;
+    default:
+        return;
+    }
+
     // SetWindowTheme par rôle
     LPCWSTR themeName = nullptr;
     if (dark && m_caps.nativeControlThemes)
-    {
-        switch (role)
-        {
-        case NativeControlRole::ListView:
-        case NativeControlRole::Header:
-        case NativeControlRole::Edit:
-        case NativeControlRole::Button:
-        case NativeControlRole::StatusBar:
-            themeName = L"DarkMode_Explorer";
-            break;
-        default:
-            // Rôles non supportés restent au thème par défaut
-            return;
-        }
-    }
+        themeName = L"DarkMode_Explorer";
+
     // En mode clair, themeName reste nullptr : SetWindowTheme retire
     // l'association précédemment appliquée.
-    // En mode sombre, les rôles non pris en charge quittent la fonction
-    // sans modifier leur association de thème (default: return; ci-dessus).
     SetWindowTheme(hwnd, themeName, nullptr);
 }
 
