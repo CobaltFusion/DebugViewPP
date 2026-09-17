@@ -307,6 +307,82 @@ public:
         }
         return CDotNetTabCtrlImpl<CDarkTabCtrl, SelectedTabItem>::MoveItem(nFromIndex, nToIndex, bUpdateSelection, bNotify);
     }
+
+    // Pas de piege CRTP : appelee via pT->DrawItem_ImageAndText(...) (DotNetTabCtrl.h:828),
+    // meme mecanisme que les overrides ci-dessus. Copie de la version d'origine
+    // (DotNetTabCtrl.h:537) : seule la couleur de texte du "+" change. Contrairement aux
+    // onglets reels, son glyphe doit rester net et lisible (noir/blanc pur selon le theme),
+    // pas attenue comme le texte des onglets inactifs (clrTextInactive/COLOR_GRAYTEXT).
+    void DrawItem_ImageAndText(DWORD /*dwStyle*/, LPNMCTCCUSTOMDRAW lpNMCustomDraw, int nIconVerticalCenter, RECT& rcTab, RECT& rcText)
+    {
+        WTL::CDCHandle dc(lpNMCustomDraw->nmcd.hdc);
+        bool bHighlighted = (CDIS_MARKED == (lpNMCustomDraw->nmcd.uItemState & CDIS_MARKED));
+        bool bSelected = (CDIS_SELECTED == (lpNMCustomDraw->nmcd.uItemState & CDIS_SELECTED));
+        bool bHot = (CDIS_HOT == (lpNMCustomDraw->nmcd.uItemState & CDIS_HOT));
+        int nItem = (int)lpNMCustomDraw->nmcd.dwItemSpec;
+
+        TItem* pItem = this->GetItem(nItem);
+
+        HFONT hOldFont = NULL;
+        if (bSelected)
+        {
+            hOldFont = dc.SelectFont(lpNMCustomDraw->hFontSelected);
+        }
+        else
+        {
+            hOldFont = dc.SelectFont(lpNMCustomDraw->hFontInactive);
+        }
+
+        COLORREF crPrevious = 0;
+        if (pItem && !pItem->CanClose())
+        {
+            crPrevious = dc.SetTextColor(ThemeManager::Get().IsDark() ? RGB(255, 255, 255) : RGB(0, 0, 0));
+        }
+        else if (bHighlighted)
+        {
+            crPrevious = dc.SetTextColor(lpNMCustomDraw->clrHighlightText);
+        }
+        else if (bHot)
+        {
+            crPrevious = dc.SetTextColor(lpNMCustomDraw->clrHighlightHotTrack);
+        }
+        else if (bSelected)
+        {
+            crPrevious = dc.SetTextColor(lpNMCustomDraw->clrTextSelected);
+        }
+        else
+        {
+            crPrevious = dc.SetTextColor(lpNMCustomDraw->clrTextInactive);
+        }
+
+        rcText.left += this->m_settings.iMargin;
+        rcText.right -= this->m_settings.iMargin;
+        if (pItem->UsingImage() && !this->m_imageList.IsNull())
+        {
+            IMAGEINFO ii = {0};
+            int nImageIndex = pItem->GetImageIndex();
+            this->m_imageList.GetImageInfo(nImageIndex, &ii);
+
+            if ((ii.rcImage.right - ii.rcImage.left) < (rcTab.right - rcTab.left))
+            {
+                int nImageHalfHeight = (ii.rcImage.bottom - ii.rcImage.top) / 2;
+                this->m_imageList.Draw(dc, nImageIndex, rcText.left, nIconVerticalCenter - nImageHalfHeight + this->m_nFontSizeTextTopOffset, ILD_NORMAL);
+            }
+
+            rcText.left += (ii.rcImage.right - ii.rcImage.left);
+        }
+
+        if (rcText.left + this->m_nMinWidthToDisplayText < rcText.right)
+        {
+            ::InflateRect(&rcText, -this->m_settings.iPadding, 0);
+
+            _CSTRING_NS::CString sText = pItem->GetText();
+            dc.DrawText(sText, sText.GetLength(), &rcText, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS);
+        }
+
+        dc.SetTextColor(crPrevious);
+        dc.SelectFont(hOldFont);
+    }
 };
 
 class CMainFrame : public CTabbedFrameImpl<CMainFrame, CDarkTabCtrl>,
