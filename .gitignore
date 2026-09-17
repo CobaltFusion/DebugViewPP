@@ -2,6 +2,7 @@
 .vscode/
 vs2022/
 vs2026/
+build-clangd/
 build/
 out/
 bin/
@@ -16,6 +17,8 @@ Debug/
 graphify-out/
 ruvector.db
 .serena/
+.superpowers/
+scripts/validation_output/
 UpgradeLog.htm
 SaveLoadLogFile_unique_test_filename
 # Directories from master branch (root-level, not part of develop layout)

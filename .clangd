@@ -1,0 +1,16 @@
+CompileFlags:
+  CompilationDatabase: build-clangd
+  Compiler: clang-cl
+
+Index:
+  Background: Build
+
+Diagnostics:
+  UnusedIncludes: None
+  Suppress:
+    # Fires from inside boost::signals2 / the MSVC STL using an old, now-deprecated clang
+    # builtin internally — not something project code can fix.
+    - deprecated-builtins
+    # Windows-only project (see CLAUDE.md build instructions) on a case-insensitive
+    # filesystem; not worth chasing case-exactness for a platform we never target.
+    - nonportable-include-path
