@@ -15,6 +15,8 @@ GuiExecutorClient::GuiExecutorClient() :
 {
 }
 
+GuiExecutorClient::~GuiExecutorClient() = default;
+
 void GuiExecutorClient::Call(std::function<void()> fn)
 {
     m_executor->Call(fn);
@@ -56,6 +58,8 @@ ActiveExecutorClient::ActiveExecutorClient() :
     m_executor(std::make_unique<ActiveExecutor>())
 {
 }
+
+ActiveExecutorClient::~ActiveExecutorClient() = default;
 
 void ActiveExecutorClient::Call(std::function<void()> fn)
 {

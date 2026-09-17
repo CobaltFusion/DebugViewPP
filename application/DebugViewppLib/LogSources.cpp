@@ -241,7 +241,7 @@ void LogSources::ListenUntilUpdateEvent()
         if (res.signaled)
         {
             int index = res.index - WAIT_OBJECT_0;
-            if (index == updateEventIndex)
+            if (index == static_cast<int>(updateEventIndex))
             {
                 break;
             }

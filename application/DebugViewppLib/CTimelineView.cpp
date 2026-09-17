@@ -86,7 +86,9 @@ std::vector<Artifact> Line::GetArtifacts() const
 
 LONG CTimelineView::GetTrackPos32(int nBar)
 {
-    SCROLLINFO si = {sizeof(si), SIF_TRACKPOS};
+    SCROLLINFO si = {};
+    si.cbSize = sizeof(si);
+    si.fMask = SIF_TRACKPOS;
     GetScrollInfo(nBar, &si);
     return si.nTrackPos;
 }

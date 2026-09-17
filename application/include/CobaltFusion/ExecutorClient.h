@@ -34,7 +34,9 @@ class GuiExecutorClient : public IExecutor
 {
 public:
     GuiExecutorClient();
-    virtual ~GuiExecutorClient() = default;
+    // Declared here, defined in ExecutorClient.cpp: unique_ptr<GuiExecutor> needs
+    // GuiExecutor complete at the point the destructor body is generated.
+    virtual ~GuiExecutorClient();
     void Call(std::function<void()> fn) override;
     void CallAsync(std::function<void()> fn) override;
     ScheduledCall CallAfter(const Clock::duration& interval, std::function<void()> fn) override;
@@ -53,7 +55,9 @@ class ActiveExecutorClient : public IExecutor
 {
 public:
     ActiveExecutorClient();
-    virtual ~ActiveExecutorClient() = default;
+    // Declared here, defined in ExecutorClient.cpp: unique_ptr<ActiveExecutor> needs
+    // ActiveExecutor complete at the point the destructor body is generated.
+    virtual ~ActiveExecutorClient();
     void Call(std::function<void()> fn) override;
     void CallAsync(std::function<void()> fn) override;
     ScheduledCall CallAfter(const Clock::duration& interval, std::function<void()> fn) override;

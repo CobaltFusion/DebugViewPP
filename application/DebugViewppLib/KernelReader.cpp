@@ -52,7 +52,7 @@ void KernelReader::StartListening()
     BOOL bRet = DeviceIoControl(handle.get(), DBGV_CAPTURE_KERNEL, NULL, 0, &dwOut, sizeof(dwOut), &dwReturned, NULL);
     if (!bRet)
     {
-        printf("DBGV_CAPTURE_KERNEL failed, err=%d\n", ::GetLastError());
+        printf("DBGV_CAPTURE_KERNEL failed, err=%lu\n", ::GetLastError());
         throw std::runtime_error("Could not enable capturing kernel messages");
     }
 
@@ -65,7 +65,7 @@ void KernelReader::StopListening()
     BOOL bRet = DeviceIoControl(m_handle.get(), DBGV_UNCAPTURE_KERNEL, NULL, 0, NULL, 0, NULL, NULL);
     if (!bRet)
     {
-        printf("DBGV_UNCAPTURE_KERNEL failed, err=%d\n", ::GetLastError());
+        printf("DBGV_UNCAPTURE_KERNEL failed, err=%lu\n", ::GetLastError());
     }
     m_handle.reset();
     ::free(m_pBuf);
@@ -124,7 +124,7 @@ void KernelReader::SetKernelMessagesDriverFeature(DWORD feature)
     BOOL bRet = DeviceIoControl(m_handle.get(), feature, NULL, 0, &dwOut, sizeof(dwOut), &dwReturned, NULL);
     if (!bRet)
     {
-        printf("SetKernelMessagesDriverFeature for '%s' failed, err=%d\n", feature_to_string(feature).c_str(), ::GetLastError());
+        printf("SetKernelMessagesDriverFeature for '%s' failed, err=%lu\n", feature_to_string(feature).c_str(), ::GetLastError());
         return;
     }
 }

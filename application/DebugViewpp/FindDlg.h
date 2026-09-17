@@ -71,9 +71,13 @@ private:
     LRESULT OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam);
     LRESULT OnButtonCustomDraw(LPNMHDR pnmh);
     void RecreateThemeBrush();
+    void UpdateButtonStates(bool hasMatch);
 
     CMainFrame& m_mainFrame;
     HBRUSH m_darkBrush = nullptr;
+    // Mirrors the enabled state of IDC_NEXT/IDC_PREVIOUS: IDOK (Enter key) also
+    // routes to OnNext regardless of EnableWindow, so it must be gated here too.
+    bool m_hasMatch = false;
 };
 
 } // namespace debugviewpp

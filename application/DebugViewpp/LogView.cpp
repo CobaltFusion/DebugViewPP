@@ -46,7 +46,7 @@ unsigned GetTextAlign(const HDITEM& item)
 
 SIZE GetTextSize(CDCHandle dc, const std::wstring& text, int length)
 {
-    SIZE size = {0};
+    SIZE size = {};
     dc.GetTextExtent(text.c_str(), length, &size);
     return size;
 }
@@ -498,7 +498,7 @@ void CLogView::OnLButtonDown(UINT flags, CPoint point)
     for (;;)
     {
         pos = static_cast<int>(line.find(m_highlightText, pos));
-        if (pos == std::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t>>::npos)
+        if (pos == -1)
         {
             break;
         }

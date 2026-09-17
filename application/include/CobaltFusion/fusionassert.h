@@ -11,7 +11,7 @@
 #define STRINGIZE(x) STRINGIZE2(x)
 #define STRINGIZE2(x) #x
 #define LINE_STRING STRINGIZE(__LINE__)
-#define SOURCE_LOCATION __FILE__ ## ":" ## LINE_STRING
+#define SOURCE_LOCATION __FILE__ ":" LINE_STRING
 
 #ifdef NDEBUG
     #define FUSION_ASSERT(cond, msg) ((void)0)

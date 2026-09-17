@@ -27,6 +27,9 @@ BOOL CFindDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
     // reste toujours gris classique, jamais affecte par le theme sombre.
     DlgResize_Init(false);
 
+    // Le champ IDC_TEXT demarre vide : les boutons Next/Previous n'ont rien a faire.
+    UpdateButtonStates(false);
+
     RefreshThemeResources();
 
     // register object for message filtering and idle updates
@@ -57,7 +60,7 @@ void CFindDlg::RecreateThemeBrush()
 {
     if (m_darkBrush) { DeleteObject(m_darkBrush); m_darkBrush = nullptr; }
     if (IsWindow())
-        m_darkBrush = CreateSolidBrush(Colors::WindowBackground());
+        m_darkBrush = CreateSolidBrush(Colors::ChromeBackground());
 }
 
 void CFindDlg::RefreshThemeResources()
@@ -66,7 +69,13 @@ void CFindDlg::RefreshThemeResources()
     ThemeKind kind = ThemeManager::Get().Kind();
     HWND hEdit = GetDlgItem(IDC_TEXT);
     if (::IsWindow(hEdit))
+    {
         ThemeManager::Get().Compat().ApplyToControl(hEdit, NativeControlRole::Edit, kind);
+        // DarkMode_Explorer dessine la bordure de ce petit EDIT WS_BORDER en blanc
+        // quasi pur en Dark (mesure : 236-254 sur les 3 canaux) — desactiver le
+        // style visuel ici retombe sur le cadre classique, sombre et coherent.
+        ::SetWindowTheme(hEdit, kind == ThemeKind::Dark ? L"" : nullptr, kind == ThemeKind::Dark ? L"" : nullptr);
+    }
     for (int id : { IDC_FIND_CLEAR, IDC_NEXT, IDC_PREVIOUS })
     {
         HWND hBtn = GetDlgItem(id);
@@ -111,7 +120,7 @@ LRESULT CFindDlg::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
         if (m_darkBrush)
         {
             dc.SetTextColor(Colors::Text());
-            dc.SetBkColor(Colors::WindowBackground());
+            dc.SetBkColor(Colors::ChromeBackground());
             return reinterpret_cast<LRESULT>(m_darkBrush);
         }
         SetMsgHandled(FALSE);
@@ -144,7 +153,8 @@ LRESULT CFindDlg::OnButtonCustomDraw(LPNMHDR pnmh)
     CRect rc(pcd->rc);
     bool pressed = (pcd->uItemState & CDIS_SELECTED) != 0;
     bool hot = (pcd->uItemState & CDIS_HOT) != 0;
-    COLORREF face = pressed ? RGB(40, 40, 40) : hot ? RGB(65, 65, 65) : RGB(51, 51, 51);
+    bool disabled = (pcd->uItemState & CDIS_DISABLED) != 0;
+    COLORREF face = disabled ? RGB(45, 45, 45) : pressed ? RGB(40, 40, 40) : hot ? RGB(65, 65, 65) : RGB(51, 51, 51);
 
     dc.FillSolidRect(&rc, face);
     CPen pen;
@@ -173,6 +183,10 @@ LRESULT CFindDlg::OnButtonCustomDraw(LPNMHDR pnmh)
 
 void CFindDlg::OnNext(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/) const
 {
+    // IDOK (Enter key) also routes here via IsDialogMessage, independently of
+    // IDC_NEXT's EnableWindow state — gate explicitly so Enter can't bypass it.
+    if (!m_hasMatch)
+        return;
     m_mainFrame.FindNext(Win32::GetDlgItemText(*this, IDC_TEXT));
 }
 
@@ -184,6 +198,7 @@ void CFindDlg::OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*
     {
         // Clear highlight immediately — no debounce, no beep
         m_mainFrame.FindNext(L"");
+        UpdateButtonStates(false);
     }
     else
     {
@@ -196,7 +211,8 @@ void CFindDlg::OnTimer(UINT_PTR nIDEvent)
     if (nIDEvent == kFindDebounceTimerId)
     {
         KillTimer(kFindDebounceTimerId);
-        m_mainFrame.FindNext(Win32::GetDlgItemText(*this, IDC_TEXT));
+        bool hasMatch = m_mainFrame.FindNext(Win32::GetDlgItemText(*this, IDC_TEXT));
+        UpdateButtonStates(hasMatch);
         // Focus stays in IDC_TEXT (SetHighlightText no longer steals it)
     }
 }
@@ -206,11 +222,21 @@ void CFindDlg::OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
     KillTimer(kFindDebounceTimerId);
     SetDlgItemText(IDC_TEXT, L"");
     m_mainFrame.FindNext(L"");  // clear highlight immediately
+    UpdateButtonStates(false);
     GetDlgItem(IDC_TEXT).SetFocus();
+}
+
+void CFindDlg::UpdateButtonStates(bool hasMatch)
+{
+    m_hasMatch = hasMatch;
+    ::EnableWindow(GetDlgItem(IDC_NEXT), hasMatch);
+    ::EnableWindow(GetDlgItem(IDC_PREVIOUS), hasMatch);
 }
 
 void CFindDlg::OnPrevious(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/) const
 {
+    if (!m_hasMatch)
+        return;
     m_mainFrame.FindPrevious(Win32::GetDlgItemText(*this, IDC_TEXT));
 }
 

@@ -189,7 +189,7 @@ BOOL CFilterPageImpl::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
 
     // Now, we can update the format for the first header item,
     // which corresponds to the first column
-    HDITEM hdi = {0};
+    HDITEM hdi = {};
     hdi.mask = HDI_FORMAT;
     header.GetItem(SubItem::Enable, &hdi);
     hdi.fmt |= HDF_CHECKBOX | HDF_FIXEDWIDTH;
@@ -227,7 +227,7 @@ void CFilterPageImpl::SetHeaderCheckbox()
     }
 
     auto header = m_grid.GetHeader();
-    HDITEM hdi = {0};
+    HDITEM hdi = {};
     hdi.mask = HDI_FORMAT;
     header.GetItem(SubItem::Enable, &hdi);
     if (checked)
@@ -266,10 +266,10 @@ LRESULT CFilterPageImpl::OnDrag(NMHDR* phdr)
     }
 
     m_dragItem = lv.iItem;
-    POINT pt = {0};
+    POINT pt = {};
     m_dragImage = m_grid.CreateDragImage(lv.iItem, &pt);
 
-    RECT rect = {0};
+    RECT rect = {};
     m_grid.GetItemRect(lv.iItem, &rect, LVIR_BOUNDS);
     m_dragImage.BeginDrag(0, lv.ptAction.x - rect.left, lv.ptAction.y - rect.top);
     WTL::CImageList::DragEnter(*this, lv.ptAction);
