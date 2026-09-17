@@ -14,6 +14,7 @@ ThemePalette BuildThemePalette(ThemeKind kind, const SystemColors& s)
     if (kind == ThemeKind::HighContrast)
     {
         p.windowBackground        = s.window;
+        p.chromeBackground        = s.window;
         p.text                    = s.windowText;
         p.selectionBackground     = s.highlight;
         p.selectionText           = s.highlightText;
@@ -31,6 +32,10 @@ ThemePalette BuildThemePalette(ThemeKind kind, const SystemColors& s)
     else if (kind == ThemeKind::Dark)
     {
         p.windowBackground        = RGB( 30,  30,  30);
+        // Legerement plus clair que le contenu — hierarchie d'elevation (principe
+        // Material : plus clair = plus proche/au-dessus), evite le rendu plat "tout
+        // noir" quand chrome et contenu partagent exactement la meme teinte.
+        p.chromeBackground        = RGB( 45,  45,  48);
         p.text                    = RGB(220, 220, 220);
         p.selectionBackground     = RGB( 40,  80, 140); // ~5.84:1 avec RGB(220,220,220)
         p.selectionText           = RGB(220, 220, 220);
@@ -47,6 +52,7 @@ ThemePalette BuildThemePalette(ThemeKind kind, const SystemColors& s)
     else // Light
     {
         p.windowBackground        = s.window;
+        p.chromeBackground        = s.window;
         p.text                    = s.windowText;
         p.selectionBackground     = s.highlight;
         p.selectionText           = s.highlightText;

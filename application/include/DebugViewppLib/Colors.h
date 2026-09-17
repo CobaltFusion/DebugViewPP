@@ -16,6 +16,7 @@ extern const COLORREF Auto;  // sentinelle — const, JAMAIS modifié
 
 // Accès sémantique direct (alias vers la palette courante — commodité pour les call sites)
 COLORREF WindowBackground();
+COLORREF ChromeBackground();  // barres d'outils/ReBar/status bar — cf. ThemePalette::chromeBackground
 COLORREF Text();
 COLORREF SelectionBackground();
 COLORREF SelectionText();

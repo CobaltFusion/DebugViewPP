@@ -67,7 +67,7 @@ void CFilterBar::RecreateThemeBrush()
     if (m_errorBrush) { DeleteObject(m_errorBrush); m_errorBrush = nullptr; }
     if (IsWindow())
     {
-        m_darkBrush  = CreateSolidBrush(Colors::WindowBackground());
+        m_darkBrush  = CreateSolidBrush(Colors::ChromeBackground());
         m_errorBrush = CreateSolidBrush(Colors::RegexErrorBackground());
     }
 }
@@ -78,7 +78,13 @@ void CFilterBar::RefreshThemeResources()
     ThemeKind kind = ThemeManager::Get().Kind();
     HWND hEdit = GetDlgItem(IDC_QUICKFILTER_TEXT);
     if (::IsWindow(hEdit))
+    {
         ThemeManager::Get().Compat().ApplyToControl(hEdit, NativeControlRole::Edit, kind);
+        // DarkMode_Explorer dessine la bordure de ce petit EDIT WS_BORDER en blanc
+        // quasi pur en Dark (mesure : 236-254 sur les 3 canaux) — desactiver le
+        // style visuel ici retombe sur le cadre classique, sombre et coherent.
+        ::SetWindowTheme(hEdit, kind == ThemeKind::Dark ? L"" : nullptr, kind == ThemeKind::Dark ? L"" : nullptr);
+    }
     for (int id : { IDC_QUICKFILTER_CLEAR, IDC_QUICKFILTER_EXCL, IDC_QUICKFILTER_HIGHLIGHT,
                     IDC_QUICKFILTER_TOKEN, IDC_QUICKFILTER_TRACK, IDC_QUICKFILTER_STOP })
     {
@@ -86,6 +92,12 @@ void CFilterBar::RefreshThemeResources()
         if (::IsWindow(hBtn))
             ThemeManager::Get().Compat().ApplyToControl(hBtn, NativeControlRole::Button, kind);
     }
+    // Note : le carre de la case a cocher (glyphe BP_CHECKBOX) est dessine par le
+    // style visuel, pas par WM_CTLCOLORBTN/STATIC — fond gris clair natif Windows 11
+    // meme en Light. Desactiver le style visuel (SetWindowTheme(hwnd, L"", L"")) fait
+    // regresser TOUTE la case vers le rendu classique pre-Windows 11 (essaye et
+    // rejete : la case perd sa forme/coche modernes, pas seulement son fond) — accepte
+    // comme rendu OS natif plutot que de risquer un owner-draw fragile.
     Invalidate();
 }
 
@@ -218,7 +230,7 @@ LRESULT CFilterBar::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
         if (m_darkBrush)
         {
             dc.SetTextColor(Colors::Text());
-            dc.SetBkColor(Colors::WindowBackground());
+            dc.SetBkColor(Colors::ChromeBackground());
             return reinterpret_cast<LRESULT>(m_darkBrush);
         }
         SetMsgHandled(FALSE);
@@ -251,7 +263,7 @@ LRESULT CFilterBar::OnCtlColorCheckbox(UINT /*uMsg*/, WPARAM wParam, LPARAM lPar
     bool dark = ThemeManager::Get().IsDark() && m_darkBrush;
     CDCHandle dc(reinterpret_cast<HDC>(wParam));
     dc.SetTextColor(dark ? Colors::Text() : ::GetSysColor(COLOR_WINDOWTEXT));
-    dc.SetBkColor(dark ? Colors::WindowBackground() : ::GetSysColor(COLOR_WINDOW));
+    dc.SetBkColor(dark ? Colors::ChromeBackground() : ::GetSysColor(COLOR_WINDOW));
     return dark ? reinterpret_cast<LRESULT>(m_darkBrush)
                 : reinterpret_cast<LRESULT>(::GetSysColorBrush(COLOR_WINDOW));
 }

@@ -193,7 +193,7 @@ END_MSG_MAP()
 LOGFONT& GetDefaultLogFont()
 {
     static LOGFONT lf;
-    static int initialized = GetObjectW(AtlGetDefaultGuiFont(), sizeof(lf), &lf);
+    [[maybe_unused]] static int initialized = GetObjectW(AtlGetDefaultGuiFont(), sizeof(lf), &lf);
     return lf;
 }
 
@@ -504,12 +504,7 @@ void CMainFrame::ProcessLines(const Lines& lines)
 
     for (int i = 0; i < views; ++i)
     {
-        if (GetView(i).EndUpdate() && GetTabCtrl().GetCurSel() != i)
-        {
-            SetModifiedMark(i, true);
-            GetTabCtrl().UpdateLayout();
-            GetTabCtrl().Invalidate();
-        }
+        GetView(i).EndUpdate();
     }
 }
 
@@ -761,7 +756,7 @@ bool CMainFrame::LoadSettings()
     // Détection de mise à jour pour "What's New"
     {
         auto lastVer = Win32::RegGetStringValue(reg, L"LastVersion", L"0.0.0.0");
-        std::wstring curVer(VERSION_STR, VERSION_STR + strlen(VERSION_STR));
+        std::wstring curVer(VERSION_STR, &VERSION_STR[strlen(VERSION_STR)]);
         auto parseVer = [](const std::wstring& v) {
             std::array<int, 4> p = {};
             int i = 0;
@@ -785,7 +780,7 @@ bool CMainFrame::LoadSettings()
         reg.QueryDWORDValue(L"Width", cx) == ERROR_SUCCESS &&
         reg.QueryDWORDValue(L"Height", cy) == ERROR_SUCCESS)
     {
-        WINDOWPLACEMENT placement = {0};
+        WINDOWPLACEMENT placement = {};
         placement.length = sizeof(placement);
 
         placement.rcNormalPosition.left = x;
@@ -841,7 +836,7 @@ bool CMainFrame::LoadSettings()
     int fontSize = Win32::RegGetDWORDValue(reg, L"FontSize", 8);
     if (!fontName.empty())
     {
-        LOGFONT lf = {0};
+        LOGFONT lf = {};
         m_logfont = lf;
         std::copy(fontName.begin(), fontName.end(), m_logfont.lfFaceName);
         m_logfont.lfHeight = LogFontSizeFromPointSize(fontSize);
@@ -960,27 +955,31 @@ void CMainFrame::SaveThemeOverride(ThemeOverride value)
         reg.SetDWORDValue(L"DarkModeOverride", static_cast<DWORD>(value));
 }
 
-void CMainFrame::FindNext(const std::wstring& text)
+bool CMainFrame::FindNext(const std::wstring& text)
 {
     if (text.empty())
     {
         // Empty text: clear highlight silently (no beep)
         if (GetViewCount() > 0)
             GetView().SetHighlightText(L"");
-        return;
+        return false;
     }
-    if (!GetView().FindNext(text))
+    bool found = GetView().FindNext(text);
+    if (!found)
     {
         MessageBeep(MB_ICONASTERISK);
     }
+    return found;
 }
 
-void CMainFrame::FindPrevious(const std::wstring& text)
+bool CMainFrame::FindPrevious(const std::wstring& text)
 {
-    if (!GetView().FindPrevious(text))
+    bool found = GetView().FindPrevious(text);
+    if (!found)
     {
         MessageBeep(MB_ICONASTERISK);
     }
+    return found;
 }
 
 void CMainFrame::OnQuickFilterChanged()
@@ -1059,11 +1058,6 @@ LRESULT CMainFrame::OnChangeTab(NMHDR* pnmh)
 
     auto& nmhdr = *reinterpret_cast<NMCTC2ITEMS*>(pnmh);
 
-    if (nmhdr.iItem2 >= 0 && nmhdr.iItem2 < GetViewCount())
-    {
-        SetModifiedMark(nmhdr.iItem2, false);
-    }
-
     // Sync FilterBar BEFORE the m_linkViews early return so it always updates
     SyncFilterBarFromCurrentView();
 
@@ -1077,18 +1071,6 @@ LRESULT CMainFrame::OnChangeTab(NMHDR* pnmh)
     GetView(nmhdr.iItem2).SetFocusLine(line);
 
     return 0;
-}
-
-void CMainFrame::SetModifiedMark(int tabindex, bool modified)
-{
-    auto name = GetView(tabindex).GetName();
-    if (modified)
-    {
-        name += L"*";
-    }
-
-    //    GetTabCtrl().GetItem(nmhdr.iItem2)->SetHighlighted(modified)
-    GetTabCtrl().GetItem(tabindex)->SetText(name.c_str());
 }
 
 LRESULT CMainFrame::OnCloseTab(NMHDR* pnmh)
@@ -1479,9 +1461,6 @@ void CMainFrame::ClearLog()
     for (int i = 0; i < views; ++i)
     {
         GetView(i).Clear();
-        SetModifiedMark(i, false);
-        GetTabCtrl().UpdateLayout();
-        GetTabCtrl().Invalidate();
     }
     UpdateStatusBar();
 }
@@ -1510,9 +1489,6 @@ void CMainFrame::OnLogCrop(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/
         auto& view = GetView(i);
         view.Clear();
         view.ResetToLine(0);
-        SetModifiedMark(i, false);
-        GetTabCtrl().UpdateLayout();
-        GetTabCtrl().Invalidate();
     }
     UpdateStatusBar();
 }
@@ -1624,7 +1600,7 @@ void CMainFrame::ApplyRebarTheme()
         return;
 
     const bool dark = ThemeManager::Get().IsDark();
-    const COLORREF bkColor = dark ? Colors::WindowBackground() : ::GetSysColor(COLOR_WINDOW);
+    const COLORREF bkColor = dark ? Colors::ChromeBackground() : ::GetSysColor(COLOR_WINDOW);
     const COLORREF textColor = dark ? Colors::Text() : ::GetSysColor(COLOR_BTNTEXT);
 
     // RB_SETBKCOLOR est ignoré lorsque le ReBar utilise les styles visuels (doc
@@ -1673,7 +1649,7 @@ void CMainFrame::RecreateStatusBarBrush()
 {
     if (m_statusBarBrush) { DeleteObject(m_statusBarBrush); m_statusBarBrush = nullptr; }
     if (m_statusBar.IsWindow())
-        m_statusBarBrush = CreateSolidBrush(Colors::WindowBackground());
+        m_statusBarBrush = CreateSolidBrush(Colors::ChromeBackground());
 }
 
 void CMainFrame::SetStatusBarPaneText(int paneIndex, const std::wstring& text)
@@ -2221,7 +2197,7 @@ void CMainFrame::AddPlusTab()
     // This item has no associated CLogView — do NOT call GetView() on it.
     auto pPlusItem = std::make_unique<SelectedTabItem>();
     pPlusItem->Create(*this);
-    pPlusItem->SetText(L"+");
+    pPlusItem->SetText(L"\u271A");  // HEAVY GREEK CROSS (echappe, cf. convention deja utilisee dans ce fichier pour mu s) - plus visible que "+" (ASCII) dans l'onglet
     pPlusItem->SetCanClose(false);
     GetTabCtrl().InsertItem(GetTabCtrl().GetItemCount(), pPlusItem.release());
     m_plusTabAdded = true;

@@ -46,6 +46,7 @@ const ThemePalette& Current() { return s_current; }
 
 // Accesseurs inline — ne pas dupliquer de valeur
 COLORREF WindowBackground()      { return s_current.windowBackground; }
+COLORREF ChromeBackground()      { return s_current.chromeBackground; }
 COLORREF Text()                  { return s_current.text; }
 COLORREF SelectionBackground()   { return s_current.selectionBackground; }
 COLORREF SelectionText()         { return s_current.selectionText; }
@@ -94,7 +95,7 @@ COLORREF HsvToRgb(double h, double s, double v)
 
 COLORREF GetRandomColor(double s, double v)
 {
-    static bool randomize = (std::srand(GetTickCount()), true);
+    [[maybe_unused]] static bool randomize = (std::srand(GetTickCount()), true);
     static const double ratio = (1 + std::sqrt(5.)) / 2 - 1;
     // use golden ratio
     static double h = static_cast<double>(std::rand()) / (RAND_MAX + 1);

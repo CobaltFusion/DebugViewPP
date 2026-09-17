@@ -76,7 +76,7 @@ public:
         CDCHandle dc(reinterpret_cast<HDC>(wParam));
         CRect rc;
         GetClientRect(&rc);
-        dc.FillSolidRect(&rc, Colors::WindowBackground());
+        dc.FillSolidRect(&rc, Colors::ChromeBackground());
         return 1;
     }
 };
@@ -103,7 +103,7 @@ public:
         CDCHandle dc(reinterpret_cast<HDC>(wParam));
         CRect rc;
         GetClientRect(&rc);
-        COLORREF bkColor = ThemeManager::Get().IsDark() ? Colors::WindowBackground() : ::GetSysColor(COLOR_WINDOW);
+        COLORREF bkColor = ThemeManager::Get().IsDark() ? Colors::ChromeBackground() : ::GetSysColor(COLOR_WINDOW);
         dc.FillSolidRect(&rc, bkColor);
         return 1;
     }
@@ -211,6 +211,81 @@ public:
         // visible sur un bord de l'onglet actif (DrawItem_TabSelected, DotNetTabCtrl.h:454) —
         // compromis, pas un vrai borderless.
     }
+
+    // Onglets fermables (donc pas le "+", qui n'a pas de bouton de fermeture — cf. MainFrame.cpp
+    // AddPlusTab, SetCanClose(false)) : la largeur naturelle actuelle (texte + padding) devient un
+    // plancher minimum ; un texte plus long fait grandir l'onglet au-dela, jamais l'inverse. Le "+"
+    // garde une largeur fixe carree (= hauteur de l'onglet), independante du texte/plancher : une
+    // largeur "naturelle" brute (texte 1 caractere + padding) s'est averee trop etroite pour que ce
+    // controle la peigne correctement (invisible bien que cliquable). Copie de UpdateLayout_ScrollToFit
+    // d'origine (CustomTabCtrl.h:2306), seul le calcul de la largeur finale change. Pas de piege CRTP :
+    // appelee via pT->UpdateLayout_ScrollToFit(...) (CustomTabCtrl.h:2283/2303), meme mecanisme de
+    // resolution que InitializeDrawStruct ci-dessus.
+    void UpdateLayout_ScrollToFit(RECT rcTabItemArea)
+    {
+        WTL::CClientDC dc(this->m_hWnd);
+        HFONT hOldFont = dc.SelectFont(this->GetFont());
+
+        int height = rcTabItemArea.bottom - rcTabItemArea.top;
+        // Plancher exprime en DIP (96 DPI de reference) puis mis a l'echelle du DPI reel,
+        // pour rester coherent avec le texte mesure via dc/GetFont() ci-dessous qui, lui,
+        // suit deja le DPI via la police du controle.
+        const int kMinClosableTabWidth = MulDiv(100, dc.GetDeviceCaps(LOGPIXELSX), 96);
+
+        // Reposition tabs
+        size_t nCount = this->m_Items.GetCount();
+        int xpos = this->m_settings.iIndent;
+        for (size_t i = 0; i < nCount; ++i)
+        {
+            TItem* pItem = this->m_Items[i];
+            ATLASSERT(pItem != NULL);
+            if (pItem)
+            {
+                int width;
+                if (!pItem->CanClose())
+                {
+                    width = height;
+                }
+                else
+                {
+                    int naturalWidth = 0;
+                    if (pItem->UsingText())
+                    {
+                        RECT rcText = {0};
+                        _CSTRING_NS::CString sText = pItem->GetText();
+                        dc.DrawText(sText, sText.GetLength(), &rcText, DT_SINGLELINE | DT_CALCRECT);
+                        naturalWidth = (rcText.right - rcText.left) + (this->m_settings.iPadding * 2);
+                    }
+                    width = (naturalWidth < kMinClosableTabWidth) ? kMinClosableTabWidth : naturalWidth;
+                }
+                RECT rc = {xpos, 0, xpos + width, height};
+                pItem->SetRect(rc);
+                xpos += (rc.right - rc.left) + this->m_settings.iMargin;
+            }
+        }
+        if ((this->m_iCurSel >= 0) && ((size_t)this->m_iCurSel < nCount))
+        {
+            TItem* pItem = this->m_Items[this->m_iCurSel];
+            ATLASSERT(pItem != NULL);
+            if (pItem)
+            {
+                pItem->InflateRect(this->m_settings.iSelMargin, 0);
+            }
+        }
+
+        dc.SelectFont(hOldFont);
+    }
+
+    // Piege CRTP reel (contrairement aux deux methodes ci-dessus) : sans CTCS_SCROLL
+    // (MainFrame.cpp, CreateTabWindow), CustomTabCtrl.h:2283 appelle pT->UpdateLayout_Default(...),
+    // mais UpdateLayout_Default (CustomTabCtrl.h:2303) appelle ensuite UpdateLayout_ScrollToFit(...)
+    // SANS pT-> : appel non qualifie, non virtuel, resolu statiquement vers la version de la classe
+    // de base — l'override ci-dessus n'etait donc jamais execute. Ce relais, appele via pT-> depuis
+    // l'appelant, restaure le dispatch vers UpdateLayout_ScrollToFit de CDarkTabCtrl.
+    void UpdateLayout_Default(RECT rcTabItemArea)
+    {
+        UpdateLayout_ScrollToFit(rcTabItemArea);
+    }
 };
 
 class CMainFrame : public CTabbedFrameImpl<CMainFrame, CDarkTabCtrl>,
@@ -262,8 +337,8 @@ public:
     void Load(std::istream& file, const std::string& name, FILETIME fileTime);
     void SetSelectTabByName(const std::wstring& tabName);
     void CapturePipe(HANDLE hPipe);
-    void FindNext(const std::wstring& text);
-    void FindPrevious(const std::wstring& text);
+    bool FindNext(const std::wstring& text);
+    bool FindPrevious(const std::wstring& text);
     void OnQuickFilterChanged();
     void SyncFilterBarFromCurrentView();
     void OnDropped(std::wstring uri);
@@ -324,7 +399,6 @@ private:
     void AddFilterView(std::shared_ptr<CLogView> logview);
     void AddMessage(const Message& message);
 
-    void SetModifiedMark(int tabindex, bool modified);
     void ClearLog();
     void SaveLogFile(const std::wstring& fileName);
     void SaveViewFile(const std::wstring& fileName);

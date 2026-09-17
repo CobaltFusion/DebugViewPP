@@ -1312,6 +1312,7 @@ public:
 		}
 
 		this->m_TabCtrl.UpdateLayout();
+		this->m_TabCtrl.Invalidate();
 	}
 };
 

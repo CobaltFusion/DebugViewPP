@@ -22,6 +22,7 @@ struct SystemColors
 struct ThemePalette
 {
     COLORREF windowBackground      = RGB(255,255,255);
+    COLORREF chromeBackground      = RGB(255,255,255); // barres d'outils/ReBar/status bar — "au-dessus" du contenu
     COLORREF text                  = RGB(  0,  0,  0);
     COLORREF selectionBackground   = RGB(  0,120,215);
     COLORREF selectionText         = RGB(255,255,255);
