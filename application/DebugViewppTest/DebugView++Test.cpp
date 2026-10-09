@@ -933,6 +933,18 @@ BOOST_AUTO_TEST_CASE(RefreshDecision_SystemColorsChanged_ForcesPaletteEvenIfKind
     BOOST_CHECK(decision.kind == ThemeKind::Light);
     BOOST_TEST(decision.needsPalette);
 }
+BOOST_AUTO_TEST_CASE(RefreshDecision_NativeThemeChanged_ForcesPaletteEvenIfKindUnchanged)
+{
+    ThemeEnvironment env{false, true}; // Auto, système sombre
+    // WM_THEMECHANGED (rechargement du moteur de styles visuels uxtheme) peut survenir
+    // sans que AppsUseLightTheme/high-contrast n'ait changé (ex. service de thème qui
+    // termine son initialisation après logon, reprise de veille, reconnexion RDP) : le
+    // ListView/Header peut alors avoir perdu son thème "DarkMode_Explorer"/SetBkColor
+    // côté OS. Comme SystemColorsChanged, ce flag doit à lui seul forcer needsPalette=true.
+    auto decision = ResolveThemeRefresh(ThemeOverride::Auto, ThemeKind::Dark, env, ThemeRefreshReason::NativeThemeChanged);
+    BOOST_CHECK(decision.kind == ThemeKind::Dark);
+    BOOST_TEST(decision.needsPalette);
+}
 BOOST_AUTO_TEST_CASE(RefreshDecision_HighContrast_TransitionBackToForceDark)
 {
     // HC s'active : gagne sur la préférence ForceDark

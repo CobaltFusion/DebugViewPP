@@ -46,7 +46,8 @@ ThemeRefreshDecision ResolveThemeRefresh(ThemeOverride pref, ThemeKind currentKi
     bool needsPalette = (newKind != currentKind)
         || HasFlag(reasons, ThemeRefreshReason::SystemColorsChanged)
         || HasFlag(reasons, ThemeRefreshReason::HighContrastChanged)
-        || HasFlag(reasons, ThemeRefreshReason::Initialization);
+        || HasFlag(reasons, ThemeRefreshReason::Initialization)
+        || HasFlag(reasons, ThemeRefreshReason::NativeThemeChanged);
 
     return { newKind, newMode, needsPalette };
 }
