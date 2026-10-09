@@ -261,6 +261,7 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
 
     HWND hWndToolBar =
         CreateSimpleToolBarCtrl(rebar, IDR_MAINFRAME, 0, ATL_SIMPLE_TOOLBAR_PANE_STYLE); // DrMemory: LEAK 1696 direct bytes
+    m_hWndMainToolBar = hWndToolBar;
     AddSimpleReBarBand(hWndToolBar, nullptr, 1);
     UIAddToolBar(hWndToolBar);
 
@@ -1757,6 +1758,18 @@ LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
     if (m_cmdBar.IsWindow())
         ThemeManager::Get().Compat().ApplyToControl(m_cmdBar.m_hWnd, NativeControlRole::Toolbar, ThemeManager::Get().Kind());
     ThemeManager::Get().Compat().RefreshMenus();
+
+    // Toolbar d'icones (Open/Save/Pause/...) — AllowDarkModeForWindow + SetWindowTheme
+    // "DarkMode_Explorer" (essai valide empiriquement : survol/presse rendus en gris
+    // fonce par le theme natif, sans halo blanc). ApplyToControl seul ne pose pas ce
+    // theme pour le role Toolbar (reserve a m_cmdBar, qui a son propre rendu
+    // owner-draw) : on l'applique donc explicitement ici, pour cette toolbar precise.
+    if (::IsWindow(m_hWndMainToolBar))
+    {
+        bool dark = ThemeManager::Get().IsDark();
+        ThemeManager::Get().Compat().ApplyToControl(m_hWndMainToolBar, NativeControlRole::Toolbar, ThemeManager::Get().Kind());
+        ::SetWindowTheme(m_hWndMainToolBar, dark ? L"DarkMode_Explorer" : nullptr, nullptr);
+    }
 
     // Bande d'onglets de vues
     GetTabCtrl().RefreshThemeColors();

@@ -92,6 +92,7 @@ class CDarkRebarSubclass : public CWindowImpl<CDarkRebarSubclass>
 public:
     BEGIN_MSG_MAP(CDarkRebarSubclass)
         MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseBkgnd)
+        NOTIFY_CODE_HANDLER(NM_CUSTOMDRAW, OnToolbarCustomDraw)
     END_MSG_MAP()
 
     LRESULT OnEraseBkgnd(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& /*bHandled*/)
@@ -106,6 +107,79 @@ public:
         COLORREF bkColor = ThemeManager::Get().IsDark() ? Colors::ChromeBackground() : ::GetSysColor(COLOR_WINDOW);
         dc.FillSolidRect(&rc, bkColor);
         return 1;
+    }
+
+    // DarkMode_Explorer (applique dans OnThemeRefresh) rend correctement le fond de
+    // cette toolbar au repos/desactive, mais son survol/appui retombe sur l'accent
+    // bleu clair natif Windows 11 (RGB 229,243,255) — confirme par echantillonnage
+    // de pixels, pas par simple inspection visuelle. Ce theme prive ne propose pas
+    // de variante hot-track pour la classe Toolbar : seul un dessin manuel du fond
+    // pour les etats hot/presse/coche contourne ce defaut. TBCDRF_NOBACKGROUND est
+    // necessaire pour empecher le controle de re-peindre son propre fond (bleu)
+    // par-dessus le notre ; cote effet de bord, sous theme visuel actif, il supprime
+    // aussi le dessin de l'icone — d'ou le blit manuel via la image list du bouton.
+    LRESULT OnToolbarCustomDraw(int /*idCtrl*/, LPNMHDR pnmh, BOOL& bHandled)
+    {
+        LPNMCUSTOMDRAW pcd = reinterpret_cast<LPNMCUSTOMDRAW>(pnmh);
+        if (pcd->dwDrawStage == CDDS_PREPAINT)
+            return CDRF_NOTIFYITEMDRAW;
+
+        if (pcd->dwDrawStage != CDDS_ITEMPREPAINT)
+        {
+            bHandled = FALSE;
+            return CDRF_DODEFAULT;
+        }
+
+        bool pressed = (pcd->uItemState & CDIS_SELECTED) != 0;
+        bool hot = (pcd->uItemState & CDIS_HOT) != 0;
+        bool checked = (pcd->uItemState & CDIS_CHECKED) != 0;
+        if (!ThemeManager::Get().IsDark() || (!pressed && !hot && !checked))
+        {
+            bHandled = FALSE;
+            return CDRF_DODEFAULT; // etat normal/desactive, ou theme clair : deja correct
+        }
+
+        // Palette et forme calquees sur une reference produit (tuile de navigation dark) :
+        // survol = lift neutre discret, coche = teinte bleutee plus claire que le fond
+        // (survol "ajoute de la lumiere", jamais plus sombre), coins arrondis sans trait
+        // de contour distinct (juste un remplissage, pas de pen) sauf l'appui, qui reste
+        // plus sombre (effet "enfonce").
+        COLORREF face = RGB(55, 80, 108); // coche seul, non survole (defaut)
+        if (pressed)
+            face = RGB(32, 32, 34);
+        else if (hot && checked)
+            face = RGB(68, 95, 125);
+        else if (hot)
+            face = RGB(70, 70, 74);
+
+        CDCHandle dc(pcd->hdc);
+        CRect rc(pcd->rc);
+        CBrush brush;
+        brush.CreateSolidBrush(face);
+        HBRUSH hOldBrush = dc.SelectBrush(brush);
+        HPEN hOldPen = dc.SelectStockPen(NULL_PEN);
+        dc.RoundRect(rc.left, rc.top, rc.right, rc.bottom, 6, 6);
+        dc.SelectBrush(hOldBrush);
+        dc.SelectPen(hOldPen);
+
+        HWND hwndToolbar = pnmh->hwndFrom;
+        int index = static_cast<int>(::SendMessage(hwndToolbar, TB_COMMANDTOINDEX, pcd->dwItemSpec, 0));
+        TBBUTTON tbb = {};
+        if (index >= 0 && ::SendMessage(hwndToolbar, TB_GETBUTTON, index, reinterpret_cast<LPARAM>(&tbb)))
+        {
+            HIMAGELIST himl = reinterpret_cast<HIMAGELIST>(::SendMessage(hwndToolbar, TB_GETIMAGELIST, 0, 0));
+            if (himl != nullptr && tbb.iBitmap >= 0)
+            {
+                int cx = 0;
+                int cy = 0;
+                ImageList_GetIconSize(himl, &cx, &cy);
+                int x = rc.left + (rc.Width() - cx) / 2;
+                int y = rc.top + (rc.Height() - cy) / 2;
+                ImageList_Draw(himl, tbb.iBitmap, pcd->hdc, x, y, ILD_TRANSPARENT);
+            }
+        }
+
+        return CDRF_DODEFAULT | TBCDRF_NOBACKGROUND;
     }
 };
 
@@ -575,6 +649,7 @@ private:
     void RemoveDriver();
 
     CDarkCommandBarCtrl m_cmdBar;
+    HWND m_hWndMainToolBar = nullptr; // toolbar d'icones (Open/Save/Pause/...), bande du ReBar distincte de m_hWndToolBar (le ReBar lui-meme)
     CDarkStatusBarCtrl m_statusBar;
     HBRUSH m_statusBarBrush = nullptr;
     CDarkRebarSubclass m_rebarSubclass;
