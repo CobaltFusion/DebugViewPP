@@ -6,6 +6,10 @@
 
 - **Correctif** : les boutons de la barre d'outils principale (Open, Save, Pause, Stop Capture...) affichaient un fond bleu clair natif Windows au survol en thème sombre ; les boutons bascule persistants (ex. Clock Time) gardaient ce même bleu natif à l'état coché. Les deux utilisent désormais des couleurs du thème sombre avec coins arrondis (gris neutre au survol, bleu-gris plus clair à l'état coché).
 
+### Instance unique
+
+- Lancer DebugView++ alors qu'une instance est déjà ouverte ne crée plus une seconde fenêtre : l'instance existante est restaurée (si minimisée) et ramenée au premier plan.
+
 ## v1.23.0.0 — 2026-09-11
 
 ### Thème sombre — Phase 2 (ReBar et boutons)

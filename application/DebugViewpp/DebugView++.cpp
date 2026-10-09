@@ -112,6 +112,22 @@ private:
 
 int Main(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPWSTR /*lpstrCmdLine*/, int cmdShow)
 {
+    // Named mutex survives for the process lifetime (released by Windows on exit);
+    // a second launch sees ERROR_ALREADY_EXISTS and just activates the first one.
+    HANDLE hSingleInstanceMutex = ::CreateMutexW(nullptr, FALSE, kSingleInstanceMutexName);
+    if ((hSingleInstanceMutex != nullptr) && (::GetLastError() == ERROR_ALREADY_EXISTS))
+    {
+        // The running instance calls SetForegroundWindow on itself from OnActivateInstance,
+        // but Windows only honors that from the process that currently holds (or last
+        // received input for) the foreground — which is this newly-launched process, not
+        // the existing one. Without this, the existing window would just flash in the
+        // taskbar instead of actually coming to the front.
+        ::AllowSetForegroundWindow(ASFW_ANY);
+        ::PostMessage(HWND_BROADCAST, GetActivateInstanceMessage(), 0, 0);
+        ::CloseHandle(hSingleInstanceMutex);
+        return 0;
+    }
+
     Win32::SetPrivilege(SE_DEBUG_NAME, true);
     Win32::SetPrivilege(SE_CREATE_GLOBAL_NAME, true);
     Win32::SetPrivilege(SE_LOAD_DRIVER_NAME, true);

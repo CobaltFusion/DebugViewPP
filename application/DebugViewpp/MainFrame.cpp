@@ -169,6 +169,7 @@ BEGIN_MSG_MAP2(CMainFrame)
     MSG_WM_ACTIVATEAPP(OnActivateApp)
     MSG_WM_DRAWITEM(OnDrawItem)
     MESSAGE_HANDLER(WM_APP_THEME_REFRESH, OnThemeRefresh)
+    MESSAGE_HANDLER(GetActivateInstanceMessage(), OnActivateInstance)
 
     if (uMsg == EM_REPLACESEL)
     {
@@ -725,6 +726,21 @@ LRESULT CMainFrame::OnScRestore(UINT /*unused*/, INT /*unused*/, HWND /*unused*/
     }
     ShowWindow(SW_SHOW);
     BringWindowToTop();
+    return 0;
+}
+
+LRESULT CMainFrame::OnActivateInstance(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lParam*/, BOOL& bHandled)
+{
+    bHandled = TRUE;
+    if (m_notifyIconData.cbSize != 0u)
+    {
+        SendMessage(WM_COMMAND, SC_RESTORE); // un-hide from tray, see OnScRestore
+    }
+    else if (IsIconic())
+    {
+        ShowWindow(SW_RESTORE);
+    }
+    SetForegroundWindow(m_hWnd);
     return 0;
 }
 

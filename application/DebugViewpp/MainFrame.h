@@ -39,6 +39,7 @@ using ATL::CString;
 #include "LogView.h"
 #include "ThemeManager.h"
 #include "ThemeMessages.h"
+#include "SingleInstance.h"
 #include "DebugViewppLib/Colors.h"
 
 namespace fusion {
@@ -580,6 +581,7 @@ private:
     LRESULT OnSystemTrayIcon(UINT /*unused*/, WPARAM wParam, LPARAM lParam);
     LRESULT OnScRestore(UINT /*unused*/, INT /*unused*/, HWND /*unused*/);
     LRESULT OnScClose(UINT /*unused*/, INT /*unused*/, HWND /*unused*/);
+    LRESULT OnActivateInstance(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
     LRESULT OnBeginTabDrag(NMHDR* pnmh);
     LRESULT OnChangeTab(NMHDR* pnmh);
     LRESULT OnCloseTab(NMHDR* pnmh);
