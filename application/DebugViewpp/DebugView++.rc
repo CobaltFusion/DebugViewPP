@@ -83,6 +83,7 @@ END
 
 IDR_MAINFRAME           BITMAP                  "res\\Toolbar.bmp"
 IDR_CHANGELOG           RCDATA                  "res\\CHANGELOG.md"
+IDR_CHANGELOG_EN        RCDATA                  "res\\CHANGELOG.en.md"
 
 
 /////////////////////////////////////////////////////////////////////////////
@@ -275,7 +276,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSM
 CAPTION "What's New"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    CONTROL         "",IDC_WHATSNEW_RICHEDIT,"RichEdit20W",ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER | WS_TABSTOP,7,7,426,310
+    CONTROL         "",IDC_WHATSNEW_RICHEDIT,"RichEdit20W",ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP,7,7,426,310
     DEFPUSHBUTTON   "Fermer",IDOK,195,323,50,14
 END
 

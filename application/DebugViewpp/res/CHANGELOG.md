@@ -2,13 +2,18 @@
 
 ## v1.23.1.0 — 2026-10-09
 
-### Thème sombre — barre d'outils
-
-- **Correctif** : les boutons de la barre d'outils principale (Open, Save, Pause, Stop Capture...) affichaient un fond bleu clair natif Windows au survol en thème sombre ; les boutons bascule persistants (ex. Clock Time) gardaient ce même bleu natif à l'état coché. Les deux utilisent désormais des couleurs du thème sombre avec coins arrondis (gris neutre au survol, bleu-gris plus clair à l'état coché).
-
 ### Instance unique
 
 - Lancer DebugView++ alors qu'une instance est déjà ouverte ne crée plus une seconde fenêtre : l'instance existante est restaurée (si minimisée) et ramenée au premier plan.
+
+### Thème sombre — correctifs complémentaires
+
+- **Correctif** : le thème sombre pouvait rester figé en clair après un rechargement natif du moteur de styles visuels Windows (`WM_THEMECHANGED` — reprise de veille, reconnexion RDP, fin d'initialisation au logon) sans que la couleur système n'ait réellement changé ; le ré-appliquage complet aux vues et contrôles était sauté à tort dans ce cas.
+- **Correctif** : la boîte **What's New** (notes de version) ne suivait pas du tout le thème sombre — RichEdit, barre de titre, scrollbar et bouton **Fermer** restaient en clair quel que soit le thème actif.
+
+### Changelog en anglais
+
+- Le changelog est désormais disponible en anglais ; la boîte **What's New** affiche automatiquement la version française ou anglaise selon la langue d'affichage Windows de l'utilisateur.
 
 ## v1.23.0.0 — 2026-09-11
 

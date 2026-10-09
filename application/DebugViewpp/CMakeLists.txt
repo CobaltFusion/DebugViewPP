@@ -1,9 +1,14 @@
 project(Debugviewpp)
 
-# Copier CHANGELOG.md dans res/ pour intégration comme ressource RCDATA
+# Copier CHANGELOG.md/CHANGELOG.en.md dans res/ pour intégration comme ressources RCDATA
 configure_file(
     ${CMAKE_SOURCE_DIR}/CHANGELOG.md
     ${CMAKE_CURRENT_SOURCE_DIR}/res/CHANGELOG.md
+    COPYONLY
+)
+configure_file(
+    ${CMAKE_SOURCE_DIR}/CHANGELOG.en.md
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/CHANGELOG.en.md
     COPYONLY
 )
 

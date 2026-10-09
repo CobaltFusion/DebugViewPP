@@ -1,5 +1,6 @@
 // (C) Copyright Intrasec 2026.
 #include "WhatsNewDlg.h"
+#include "DebugViewppLib/Colors.h"
 #include <sstream>
 
 namespace fusion {
@@ -63,15 +64,26 @@ std::string CWhatsNewDlg::InlineRtf(const std::wstring& text)
     return result;
 }
 
-std::string CWhatsNewDlg::MdToRtf(const std::wstring& md)
+std::string CWhatsNewDlg::MdToRtf(const std::wstring& md, bool dark)
 {
     // En-tete RTF : Segoe UI 9pt (fs18), Courier New pour code
     // \widowctrl desactive le controle orpheline/veuve qui est couteux
+    //
+    // Couleurs explicites (cf1/cf2) plutot que de compter sur l'entree "auto" (cf0,
+    // premiere entree vide du colortbl) : sur fond sombre, l'auto du RichEdit reste
+    // noir/texte systeme par defaut, illisible sur Colors::ChromeBackground().
+    COLORREF headingColor = dark ? RGB(140, 170, 255) : RGB(50, 50, 180);
+    COLORREF bodyColor = dark ? RGB(220, 220, 220) : RGB(0, 0, 0);
+    auto colorEntry = [](COLORREF c) {
+        return "\\red" + std::to_string(GetRValue(c)) +
+               "\\green" + std::to_string(GetGValue(c)) +
+               "\\blue" + std::to_string(GetBValue(c)) + ";";
+    };
     std::string rtf =
         "{\\rtf1\\ansi\\ansicpg1252\\deff0\n"
         "{\\fonttbl{\\f0\\fswiss\\fcharset0 Segoe UI;}{\\f1\\fmodern\\fcharset0 Courier New;}}\n"
-        "{\\colortbl ;\\red50\\green50\\blue180;}\n"
-        "\\f0\\fs18\\ql\n";  // 9pt, pas de \widowctrl (lent)
+        "{\\colortbl ;" + colorEntry(headingColor) + colorEntry(bodyColor) + "}\n"
+        "\\f0\\fs18\\cf2\\ql\n";  // 9pt, pas de \widowctrl (lent)
 
     // Etat de style courant pour minimiser les \pard inutiles
     enum class Style { Normal, H1, H2, H3, Bullet, Table };
@@ -80,12 +92,12 @@ std::string CWhatsNewDlg::MdToRtf(const std::wstring& md)
     auto applyStyle = [&](Style s) {
         cur = s;
         switch (s) {
-        case Style::H1:     rtf += "\\pard\\fs22\\cf1\\b ";   break;
-        case Style::H2:     rtf += "\\pard\\fs20\\b ";        break;
-        case Style::H3:     rtf += "\\pard\\fs18\\b ";        break;
-        case Style::Bullet: rtf += "\\pard\\li360\\fi-200 ";  break;
-        case Style::Table:  rtf += "\\pard\\li280\\f1\\fs16 "; break;
-        default:            rtf += "\\pard\\fs18 ";           break;
+        case Style::H1:     rtf += "\\pard\\fs22\\cf1\\b ";    break;
+        case Style::H2:     rtf += "\\pard\\fs20\\cf2\\b ";    break;
+        case Style::H3:     rtf += "\\pard\\fs18\\cf2\\b ";    break;
+        case Style::Bullet: rtf += "\\pard\\li360\\fi-200\\cf2 "; break;
+        case Style::Table:  rtf += "\\pard\\li280\\f1\\fs16\\cf2 "; break;
+        default:            rtf += "\\pard\\fs18\\cf2 ";       break;
         }
     };
 
@@ -98,7 +110,7 @@ std::string CWhatsNewDlg::MdToRtf(const std::wstring& md)
         if (!line.starts_with(L"##") && line.starts_with(L"# "))
         {
             applyStyle(Style::H1);
-            rtf += EscapeRtf(line.substr(2)) + "\\b0\\cf0\\par\n";
+            rtf += EscapeRtf(line.substr(2)) + "\\b0\\cf2\\par\n";
         }
         else if (line.starts_with(L"## "))
         {
@@ -169,11 +181,14 @@ BOOL CWhatsNewDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
     }
 
     m_richEdit.Attach(GetDlgItem(IDC_WHATSNEW_RICHEDIT));
+    RefreshThemeResources();
 
-    // Charger CHANGELOG.md depuis la ressource RCDATA
+    // Charger le CHANGELOG depuis la ressource RCDATA — version FR si la langue
+    // d'affichage Windows de l'utilisateur est le francais, EN sinon.
+    bool systemFrench = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
     HRSRC hRes = FindResource(
         _AtlBaseModule.GetResourceInstance(),
-        MAKEINTRESOURCE(IDR_CHANGELOG), RT_RCDATA);
+        MAKEINTRESOURCE(systemFrench ? IDR_CHANGELOG : IDR_CHANGELOG_EN), RT_RCDATA);
 
     if (hRes)
     {
@@ -191,7 +206,7 @@ BOOL CWhatsNewDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
             MultiByteToWideChar(CP_UTF8, 0, pData, static_cast<int>(dwSize), wmd.data(), wlen);
 
             // Markdown → RTF
-            std::string rtf = MdToRtf(wmd);
+            std::string rtf = MdToRtf(wmd, ThemeManager::Get().IsDark());
 
             // Injecter dans le RichEdit ({ST_DEFAULT, CP_ACP} = auto-detect RTF)
             SETTEXTEX stx = { ST_DEFAULT, CP_ACP };
@@ -246,6 +261,113 @@ void CWhatsNewDlg::OnCloseCmd(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*/)
     }
 
     EndDialog(nID);
+}
+
+void CWhatsNewDlg::OnDestroy()
+{
+    if (m_darkBrush)
+    {
+        DeleteObject(m_darkBrush);
+        m_darkBrush = nullptr;
+    }
+}
+
+void CWhatsNewDlg::RecreateThemeBrush()
+{
+    if (m_darkBrush) { DeleteObject(m_darkBrush); m_darkBrush = nullptr; }
+    if (IsWindow())
+        m_darkBrush = CreateSolidBrush(Colors::ChromeBackground());
+}
+
+void CWhatsNewDlg::RefreshThemeResources()
+{
+    RecreateThemeBrush();
+    ThemeKind kind = ThemeManager::Get().Kind();
+    bool dark = (kind == ThemeKind::Dark);
+
+    ThemeManager::Get().Compat().SetTitleBarDark(m_hWnd, dark);
+
+    if (m_richEdit.IsWindow())
+    {
+        m_richEdit.SendMessage(EM_SETBKGNDCOLOR, FALSE,
+            static_cast<LPARAM>(dark ? Colors::ChromeBackground() : ::GetSysColor(COLOR_WINDOW)));
+        // NativeControlRole::Edit : AllowDarkModeForWindow + SetWindowTheme("DarkMode_Explorer")
+        // theme la scrollbar verticale. Pas de WS_BORDER sur ce controle (retire du template
+        // IDD_WHATSNEW) : DarkMode_Explorer dessinerait sa bordure en blanc quasi pur sinon
+        // (meme defaut que IDC_TEXT dans FindDlg) — un override SetWindowTheme("","") apres
+        // coup desactiverait ce meme theme et annulerait la scrollbar sombre avec, donc pas
+        // de bordure du tout ici plutot que ce compromis : fond richedit == fond dialogue
+        // (ligne ci-dessus) dans les deux themes, l'absence de bordure ne cree aucune coupure
+        // visible.
+        ThemeManager::Get().Compat().ApplyToControl(m_richEdit.m_hWnd, NativeControlRole::Edit, kind);
+    }
+
+    HWND hBtn = GetDlgItem(IDOK);
+    if (::IsWindow(hBtn))
+        ThemeManager::Get().Compat().ApplyToControl(hBtn, NativeControlRole::Button, kind);
+
+    Invalidate();
+}
+
+BOOL CWhatsNewDlg::OnEraseBkgnd(CDCHandle dc)
+{
+    CRect rc;
+    GetClientRect(&rc);
+    if (ThemeManager::Get().IsDark() && m_darkBrush)
+    {
+        dc.FillRect(&rc, m_darkBrush);
+    }
+    else
+    {
+        dc.FillSolidRect(&rc, ::GetSysColor(COLOR_WINDOW));
+    }
+    return TRUE;
+}
+
+LRESULT CWhatsNewDlg::OnButtonCustomDraw(LPNMHDR pnmh)
+{
+    if (static_cast<int>(pnmh->idFrom) != IDOK || !ThemeManager::Get().IsDark())
+    {
+        SetMsgHandled(FALSE);
+        return CDRF_DODEFAULT;
+    }
+
+    LPNMCUSTOMDRAW pcd = reinterpret_cast<LPNMCUSTOMDRAW>(pnmh);
+    if (pcd->dwDrawStage != CDDS_PREPAINT)
+        return CDRF_DODEFAULT;
+
+    // Peinture complete du bouton : DarkMode_Explorer seul (SetWindowTheme, sans
+    // owner-draw) laisse un fond sombre correct mais dessine sa bordure en blanc
+    // quasi pur — meme defaut que FindDlg/FilterBar sur ce theme prive.
+    CDCHandle dc(pcd->hdc);
+    CRect rc(pcd->rc);
+    bool pressed = (pcd->uItemState & CDIS_SELECTED) != 0;
+    bool hot = (pcd->uItemState & CDIS_HOT) != 0;
+    COLORREF face = pressed ? RGB(40, 40, 40) : hot ? RGB(65, 65, 65) : RGB(51, 51, 51);
+
+    dc.FillSolidRect(&rc, face);
+    CPen pen;
+    pen.CreatePen(PS_SOLID, 1, Colors::Separator());
+    HPEN hOldPen = dc.SelectPen(pen);
+    HBRUSH hOldBrush = dc.SelectStockBrush(NULL_BRUSH);
+    dc.Rectangle(&rc);
+    dc.SelectPen(hOldPen);
+    dc.SelectBrush(hOldBrush);
+
+    WCHAR text[64] = {};
+    ::GetWindowTextW(pcd->hdr.hwndFrom, text, 64);
+    dc.SetBkMode(TRANSPARENT);
+    dc.SetTextColor(Colors::Text());
+    dc.DrawText(text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    if (pcd->uItemState & CDIS_FOCUS)
+    {
+        CRect focusRc(rc);
+        focusRc.DeflateRect(3, 3);
+        ::DrawFocusRect(pcd->hdc, &focusRc);
+    }
+
+    return CDRF_SKIPDEFAULT;
 }
 
 } // namespace debugviewpp
