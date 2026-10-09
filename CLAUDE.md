@@ -6,15 +6,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 La branche active est `develop` (v1.20). Build via CMake :
 
+**Important :** le générateur `Visual Studio 18 2026` n'est supporté que par le CMake embarqué dans VS2026, pas par un CMake générique du `PATH` (ex: celui de Strawberry Perl, trop ancien). Utiliser le chemin complet si `cmake --version` sur le `PATH` est antérieur à la 4.x :
+```
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe
+```
+
 ```
 # Génère la solution VS 2026 (une seule fois)
 cmake -DCMAKE_INSTALL_PREFIX=install "-DCMAKE_GENERATOR_INSTANCE=C:\Program Files\Microsoft Visual Studio\18\Enterprise" -G "Visual Studio 18 2026" -A x64 -B vs2026 .
 
 # Build (toutes les fois suivantes)
 cmake --build vs2026 --config Release --parallel
+
+# Rebuild complet
+cmake --build vs2026 --config Release --parallel --clean-first
 ```
 
 Le pre-build tue automatiquement `Debugviewpp.exe` si en cours et le redémarre en post-build. L'exécutable principal est produit dans `bin/Release/Debugviewpp.exe`.
+
+Après un déplacement du répertoire du dépôt (ou changement de jonction), `vs2026/CMakeCache.txt` garde l'ancien chemin absolu et le build échoue avec `CMake Error: The current CMakeCache.txt directory ... is different than the directory ... where CMakeCache.txt was created`. `vs2026/` est listé dans `.gitignore` (entièrement régénérable) : le supprimer et relancer la commande de configuration ci-dessus résout le problème.
 
 **Ancienne branche `master`** (v1.8) utilisait `DebugView++.sln` avec MSBuild direct — plus la branche courante.
 
@@ -27,10 +37,10 @@ bin\Release\CobaltFusionTest.exe
 
 ## Code formatting
 
-Formatting is enforced with the bundled `clang-format.exe` and `_clang-format` config file.
+Formatting is enforced with the bundled `utils/clang-format.exe` and the `application/_clang-format` config file. `utils/apply-clang-format.py` requires a file mask and takes no action without `/f` (otherwise it only lists matching files):
 
-```python
-python apply-clang-format.py
+```
+python utils\apply-clang-format.py application\*.* /s /f
 ```
 
 Key style rules: 4-space indent (no tabs), column limit disabled, Allman-style brace wrapping (braces on their own line for classes/functions/control flow), pointer alignment left (`T*`), `SortIncludes: false`.
@@ -39,12 +49,14 @@ ATL/WTL message map macros (`BEGIN_MSG_MAP`, `BEGIN_UPDATE_UI_MAP`, etc.) are de
 
 ## Architecture
 
+**`develop` layout:** all source projects live under `application/` (e.g. `application/DebugViewpp/`, `application/DebugViewppLib/`); public headers live under `application/include/` (e.g. `application/include/DebugViewppLib/`). Paths below are relative to `application/` unless stated otherwise.
+
 The codebase is split into layered static libraries with a strict dependency order:
 
 ```
-DebugView++ (WTL/ATL GUI)
+DebugViewpp (WTL/ATL GUI, exe: Debugviewpp.exe)
 DebugViewConsole (command-line)
-    └── DebugView++Lib  (core logic, no UI)
+    └── DebugViewppLib  (core logic, no UI)
             ├── CobaltFusion  (C++11 utilities, no Win32)
             ├── Win32Lib      (Win32-specific utilities)
             └── IndexedStorageLib  (compressed string storage)
@@ -67,7 +79,7 @@ Win32 wrappers: process management, registry, sockets, HANDLE RAII.
 
 Two indexed string storage strategies backed by Google Snappy compression (typically −50% RAM): `VectorStorage` and `SnappyStorage`.
 
-### DebugView++Lib (`include/DebugView++Lib/`, `DebugView++Lib/`)
+### DebugViewppLib (`include/DebugViewppLib/`, `DebugViewppLib/`)
 
 Core domain logic. Central classes:
 
@@ -84,7 +96,7 @@ Concrete sources: `DBWinReader` (Win32 OutputDebugString), `FileReader` / `AnyFi
 
 **Filter / LogFilter** — filter types (include, exclude, highlight, token, track, stop, once, beep) with regex support. Filters are per-view, not per-source.
 
-### DebugView++ (`DebugView++/`)
+### DebugViewpp (`DebugViewpp/`)
 
 WTL/ATL GUI. All UI code lives here.
 
@@ -92,8 +104,14 @@ WTL/ATL GUI. All UI code lives here.
 - **LogView** (`LogView.cpp`, 60 KB) — virtual list control displaying log lines with per-view filtering, highlighting, bookmarks, autoscroll, and search-as-you-type.
 - **CLogViewTabItem2** — tab container wrapping a `LogView` with its filter set.
 - **FilterDlg / FilterPage** — filter editing UI.
+- **FilterBar** — quick-filter toolbar (ReBar band) driven by `QuickFilterState`, separate from the per-view `FilterDlg` filters.
 
-**Nouvelle structure `develop` :** tous les projets source sont dans `application/` (ex: `application/DebugViewpp/`, `application/DebugViewppLib/`, `application/include/`). Les en-têtes publics sont dans `application/include/`.
+### Dark theme / theming
+
+Palette definitions (`ThemePalette`, `ThemeKind`) live in `DebugViewppLib` (`include/DebugViewppLib/ThemePalette.h`) so they're available without pulling in UI code. The UI layer (`DebugViewpp/`) builds on top:
+- **ThemeState** — value types describing theme environment, override, and refresh decisions (`NativeProcessMode`, `ThemeEnvironment`, `ThemeRefreshReason/Decision`).
+- **ThemeManager** — applies the active theme to the app and its windows.
+- **DarkModeCompatibility** — detects OS dark-mode support (official DWM attribute on Windows 11 22000+ vs. legacy private APIs) per `NativeControlRole` (ListView, Header, Toolbar, Rebar, Tab, ...) and must be initialized before `CMainFrame` is created.
 
 ### Namespaces
 
