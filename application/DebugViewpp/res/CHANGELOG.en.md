@@ -1,25 +1,75 @@
 # DebugView++ — Release Notes
 
-## v1.24.0.0 — 2026-10-15
+## v1.24.0.0 — 2026-10-16
 
 ### Toolbar icon sets
 
 - The **View > Themes > Icon Set** menu lets you choose the icon set of the main toolbar. A set is a folder of `ID_*.ico` files (for example `ID_FILE_OPEN.ico`), placed either in `res\` next to `Debugviewpp.exe` or in `%LOCALAPPDATA%\DebugView++\res\`. Icons with transparency (32-bit alpha) are supported, which suits the dark theme.
-- The choice applies immediately, without a restart, and is remembered. An icon missing from a set falls back to the built-in icon of the same button; **Default (built-in)** restores the original icons.
-- If the same set name exists in both locations, the one next to the executable is used.
+- The choice applies immediately, without a restart, and is remembered. An icon missing from a set falls back to the built-in icon of the same button; **Default (built-in)** restores the original icons. The active set is checked in the menu.
+- If the same set name exists in both locations, the one next to the executable is used. Only folders count: a file with the same name does not hide a set.
+- Set names: ASCII letters, digits, space and `- _ . ( ) +`, 64 characters at most; reserved Windows names (`CON`, `NUL`, `COM1`...) are refused. A folder whose name breaks these rules is not offered in the menu, which lists at most 64 sets.
+- If the requested set has disappeared (for example on removable media), the built-in icons are used without an error message; the choice stays remembered and is picked up again when the set comes back.
 - The three color theme choices (**Auto**, **Always Dark**, **Always Light**) are now grouped under the **View > Themes > Color Theme** submenu.
-- **View > Themes > Icon Set > Add from archive...** imports an icon set from a ZIP or 7z archive: only recognized ID_*.ico files are extracted (inner paths are ignored), under a set name you can choose. The set is installed next to the executable when that folder is writable, otherwise in `%LOCALAPPDATA%\DebugView++\res\`, then applied immediately. The import runs in the background and blocks neither the interface nor closing the window.
+
+### Importing an icon set from an archive
+
+- **View > Themes > Icon Set > Add from archive...** imports a set from a **ZIP** or **7z** archive (libarchive). Only recognized `ID_*.ico` files are extracted: inner archive paths are ignored, each file is 1 MiB at most and must be a real ICO file, and the first file of a given name is kept.
+- The set name is the archive file name. If it is invalid or already taken, the **Add icon set** box (dark-theme aware) asks for another name: the OK button stays disabled until the name is valid and free.
+- The set is installed next to the executable when that folder is writable, otherwise in `%LOCALAPPDATA%\DebugView++\res\`, then applied immediately. It is never half written: extraction to a temporary folder, then rename.
+- A partial archive is accepted (message "N of M icons imported"); an encrypted, unreadable or icon-less archive is refused with a message, and nothing is created.
+- The import runs in the background: the interface stays responsive and closing the window is never blocked by an import in progress.
+
+### Fixes
+
 - **Fix**: the toolbar's image list was never released on exit.
+- **Fix**: at startup the window is now positioned before the controls are created, which avoids a second, visible layout pass (window or view "jumping" into place).
+- **Fix**: the strip behind the view tabs turned white again under the dark theme after a system settings-change message (for example one sent by Explorer, such as a wallpaper change); the dark theme is now re-applied right after.
+
+### Build
+
+- libarchive 3.8.9 comes from vcpkg (`vcpkg.json` manifest, `x64-windows-static` triplet). `CMakeLists.txt` selects the vcpkg toolchain by itself; see the Build section of `CLAUDE.md`. The first configure builds zlib, liblzma and libarchive (about 5 minutes).
+
 ## v1.23.1.0 — 2026-10-09
 
 ### Single instance
 
 - Launching DebugView++ while an instance is already running no longer opens a second window: the existing instance is restored (if minimized) and brought to the foreground.
 
+### Dark theme — toolbar
+
+- **Fix**: main toolbar buttons (Open, Save, Pause, Stop Capture...) showed Windows' native light-blue background on hover under the dark theme; persistent toggle buttons (e.g. Clock Time) kept that same native blue when checked. Both now use rounded, dark-theme-appropriate colors (neutral gray on hover, a lighter blue-gray when checked).
+
 ### Dark theme — follow-up fixes
 
 - **Fix**: the dark theme could stay stuck in light mode after Windows reloaded its native visual-style engine (`WM_THEMECHANGED` — resume from sleep, RDP reconnect, end of logon initialization) even though the system color hadn't actually changed; the full re-apply to views and controls was wrongly skipped in that case.
 - **Fix**: the **What's New** dialog (release notes) did not follow the dark theme at all — the RichEdit, title bar, scrollbar, and **Close** button stayed light regardless of the active theme.
+
+### View tabs
+
+- **Tab width**: a closable tab is at least 100 px wide (DPI-scaled) and grows with its text, instead of the former heuristic (natural width × 3). The **+** tab keeps a fixed square width, independent of its text, and its glyph (now ✚) is drawn in pure black or white instead of the muted gray of inactive tabs.
+- The "*" modified-tab marker was removed, and the tab layout is now properly repainted after a change.
+- **Fix**: dragging a tab can no longer move the permanent **+** tab away from the last position.
+
+### Dark theme — buttons and bars
+
+- **Fix**: the buttons (`Clear`, `Next`, `Previous`...) of the filter bar and the Find box had a near-white border under the dark theme; they are now fully painted (face, border, text, keyboard focus).
+- The bars (toolbar, ReBar, status bar) have an "elevated" tint distinct from the content background.
+
+### Light theme
+
+- **Fix**: under the light theme, the background of the ReBar and of the Find/Filter boxes stayed Windows' native gray or lavender; it is now white. The unused resize gripper of these boxes was removed.
+
+### Find and filters
+
+- **Fix**: the `Next` and `Previous` buttons of the Find box now show their disabled state (dimmed text), and the Enter key no longer bypasses that state — a race with the 150 ms debounce could make it act on a stale result.
+- **Fix**: the quick filter text is no longer converted to narrow characters with loss (non-ASCII characters are kept, including for regular-expression validation); the text of disabled checkboxes is dimmed.
+
+### Robustness
+
+- **Fix**: the **What's New** box no longer crashes when its resource is missing; two consecutive headings and a table's indentation no longer leak into the following paragraphs.
+- **Fix**: the incoming message queue is capped (200 buckets) while the display is paused, to bound memory under heavy log volume.
+- **Fix**: under a custom **High Contrast** theme, the text color replaces the button shadow color when the latter does not reach a 3:1 contrast with the background.
+- Internal fixes with no visible effect: executor-client destructors, assertion macro, `%lu` format specifiers, signed/unsigned comparisons, Win32 structure initializers, `uxtheme.dll` loading.
 
 ### English changelog
 

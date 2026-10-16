@@ -1,25 +1,75 @@
 # DebugView++ — Notes de version
 
-## v1.24.0.0 — 2026-10-15
+## v1.24.0.0 — 2026-10-16
 
 ### Jeux d'icônes de la barre d'outils
 
 - Le menu **View > Themes > Icon Set** permet de choisir le jeu d'icônes de la barre d'outils principale. Un jeu est un dossier contenant des fichiers `ID_*.ico` (par exemple `ID_FILE_OPEN.ico`), posé soit dans `res\` à côté de `Debugviewpp.exe`, soit dans `%LOCALAPPDATA%\DebugView++\res\`. Les icônes avec transparence (alpha 32 bits) sont prises en charge, ce qui convient au thème sombre.
-- Le choix s'applique immédiatement, sans redémarrage, et est mémorisé. Une icône absente d'un jeu est remplacée par l'icône d'origine du même bouton ; **Default (built-in)** restaure les icônes d'origine.
-- Si un même nom de jeu existe dans les deux emplacements, celui qui se trouve à côté de l'exécutable est utilisé.
+- Le choix s'applique immédiatement, sans redémarrage, et est mémorisé. Une icône absente d'un jeu est remplacée par l'icône d'origine du même bouton ; **Default (built-in)** restaure les icônes d'origine. Le jeu actif est coché dans le menu.
+- Si un même nom de jeu existe dans les deux emplacements, celui qui se trouve à côté de l'exécutable est utilisé. Seuls les dossiers comptent : un fichier du même nom ne masque pas un jeu.
+- Noms de jeux : lettres ASCII, chiffres, espace et `- _ . ( ) +`, 64 caractères au plus ; les noms réservés de Windows (`CON`, `NUL`, `COM1`...) sont refusés. Un dossier dont le nom ne respecte pas ces règles n'est pas proposé dans le menu, qui liste au plus 64 jeux.
+- Si le jeu demandé a disparu (par exemple sur un support amovible), les icônes d'origine sont utilisées sans message d'erreur ; le choix reste mémorisé et est retrouvé quand le jeu revient.
 - Les trois choix de thème de couleurs (**Auto**, **Always Dark**, **Always Light**) sont regroupés dans le sous-menu **View > Themes > Color Theme**.
-- L'item **View > Themes > Icon Set > Add from archive...** importe un jeu d'icônes depuis une archive ZIP ou 7z : seuls les fichiers ID_*.ico reconnus sont extraits (chemins internes ignorés), sous un nom de jeu que vous pouvez choisir. Le jeu est installé à côté de l'exécutable si le dossier est inscriptible, sinon dans %LOCALAPPDATA%\DebugView++\res\, puis appliqué immédiatement. L'import s'exécute en arrière-plan et ne bloque ni l'interface ni la fermeture de la fenêtre.
+
+### Import d'un jeu d'icônes depuis une archive
+
+- **View > Themes > Icon Set > Add from archive...** importe un jeu depuis une archive **ZIP** ou **7z** (bibliothèque libarchive). Seuls les fichiers `ID_*.ico` reconnus sont extraits : les chemins internes de l'archive sont ignorés, chaque fichier fait 1 Mio au plus et doit être un vrai fichier ICO, et le premier fichier d'un même nom est retenu.
+- Le nom du jeu est celui du fichier d'archive. S'il est invalide ou déjà pris, la boîte **Add icon set** (compatible thème sombre) demande un autre nom : le bouton OK reste désactivé tant que le nom n'est pas valide et libre.
+- Le jeu est installé à côté de l'exécutable si ce dossier est inscriptible, sinon dans `%LOCALAPPDATA%\DebugView++\res\`, puis appliqué immédiatement. Il n'est jamais écrit à moitié : extraction dans un dossier temporaire, puis renommage.
+- Une archive partielle est acceptée (message « N of M icons imported ») ; une archive chiffrée, illisible ou sans icône reconnue est refusée avec un message, sans rien créer.
+- L'import s'exécute en arrière-plan : l'interface reste réactive et fermer la fenêtre n'est jamais bloqué par un import en cours.
+
+### Correctifs
+
 - **Correctif** : la liste d'images de la barre d'outils n'était jamais libérée à la fermeture.
+- **Correctif** : au démarrage, la fenêtre est repositionnée avant la création des contrôles, ce qui évite un second recalcul de la disposition visible (fenêtre ou vue qui « saute » à sa place).
+- **Correctif** : la bande derrière les onglets de vues redevenait blanche en thème sombre après un message système de changement de réglages (par exemple émis par l'Explorateur, comme un changement de fond d'écran) ; le thème sombre est maintenant réappliqué juste après.
+
+### Compilation
+
+- libarchive 3.8.9 est fournie par vcpkg (manifeste `vcpkg.json`, triplet `x64-windows-static`). Le `CMakeLists.txt` choisit lui-même le toolchain vcpkg ; voir la section Build de `CLAUDE.md`. Le premier configure compile zlib, liblzma et libarchive (environ 5 minutes).
+
 ## v1.23.1.0 — 2026-10-09
 
 ### Instance unique
 
 - Lancer DebugView++ alors qu'une instance est déjà ouverte ne crée plus une seconde fenêtre : l'instance existante est restaurée (si minimisée) et ramenée au premier plan.
 
+### Thème sombre — barre d'outils
+
+- **Correctif** : les boutons de la barre d'outils principale (Open, Save, Pause, Stop Capture...) affichaient un fond bleu clair natif Windows au survol en thème sombre ; les boutons bascule persistants (ex. Clock Time) gardaient ce même bleu natif à l'état coché. Les deux utilisent désormais des couleurs du thème sombre avec coins arrondis (gris neutre au survol, bleu-gris plus clair à l'état coché).
+
 ### Thème sombre — correctifs complémentaires
 
 - **Correctif** : le thème sombre pouvait rester figé en clair après un rechargement natif du moteur de styles visuels Windows (`WM_THEMECHANGED` — reprise de veille, reconnexion RDP, fin d'initialisation au logon) sans que la couleur système n'ait réellement changé ; le ré-appliquage complet aux vues et contrôles était sauté à tort dans ce cas.
 - **Correctif** : la boîte **What's New** (notes de version) ne suivait pas du tout le thème sombre — RichEdit, barre de titre, scrollbar et bouton **Fermer** restaient en clair quel que soit le thème actif.
+
+### Onglets de vues
+
+- **Largeur des onglets** : un onglet fermable fait au moins 100 px (mis à l'échelle du DPI) et s'élargit avec son texte, au lieu de l'ancienne heuristique (largeur naturelle × 3). L'onglet **+** garde une largeur carrée fixe, indépendante du texte, et son glyphe (désormais ✚) est dessiné en noir ou blanc pur plutôt qu'en gris atténué d'onglet inactif.
+- Le marqueur « * » d'onglet modifié a été retiré, et la disposition des onglets est correctement repeinte après un changement.
+- **Correctif** : glisser un onglet ne peut plus déplacer l'onglet permanent **+** hors de la dernière position.
+
+### Thème sombre — boutons et barres
+
+- **Correctif** : les boutons (`Clear`, `Suivant`, `Précédent`...) de la barre de filtre et de la boîte Rechercher avaient une bordure quasi blanche en thème sombre ; ils sont maintenant entièrement dessinés (fond, bordure, texte, focus clavier).
+- Les barres (barre d'outils, ReBar, barre d'état) ont une teinte « surélevée » distincte du fond du contenu.
+
+### Thème clair
+
+- **Correctif** : en thème clair, le fond du ReBar et des boîtes Rechercher/Filtre restait gris ou lavande natif Windows ; il est maintenant blanc. La poignée de redimensionnement inutile de ces boîtes a été retirée.
+
+### Rechercher et filtres
+
+- **Correctif** : les boutons `Suivant` et `Précédent` de la boîte Rechercher affichent désormais leur état désactivé (texte atténué), et la touche Entrée ne contourne plus cet état — une course avec la temporisation de 150 ms pouvait la faire agir sur un résultat périmé.
+- **Correctif** : le texte du filtre rapide n'est plus converti en caractères étroits avec perte (les caractères non ASCII sont conservés, y compris pour la validation de l'expression régulière) ; le texte des cases à cocher désactivées est atténué.
+
+### Robustesse
+
+- **Correctif** : la boîte **What's New** ne plante plus si sa ressource est introuvable ; deux titres consécutifs et le retrait d'un tableau ne contaminent plus les paragraphes suivants.
+- **Correctif** : la file des messages entrants est bornée (200 groupes) quand l'affichage est en pause, pour limiter la mémoire sous un fort volume de logs.
+- **Correctif** : en thème **Contraste élevé** personnalisé, la couleur du texte remplace celle de l'ombre des boutons quand celle-ci n'atteint pas un contraste de 3:1 avec le fond.
+- Corrections internes sans effet visible : destructeurs des clients d'exécuteur, macro d'assertion, spécificateurs de format `%lu`, comparaisons signées/non signées, initialisations de structures Win32, chargement de `uxtheme.dll`.
 
 ### Changelog en anglais
 
