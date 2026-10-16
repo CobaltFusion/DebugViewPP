@@ -31,6 +31,7 @@
 #include "CobaltFusion/scope_guard.h"
 #include "DebugViewppLib/ThemePalette.h"
 #include "ThemeState.h"
+#include "DebugViewppLib/ToolbarIconSet.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -1029,5 +1030,167 @@ BOOST_AUTO_TEST_CASE(BuildThemePalette_IsDeterministic)
 
 BOOST_AUTO_TEST_SUITE_END() // DarkThemeTest
 
+BOOST_AUTO_TEST_SUITE(ToolbarIconSetTest)
+
+namespace fs = std::filesystem;
+
+// Unique temp directory removed on destruction.
+struct TempDir
+{
+    fs::path path;
+    TempDir()
+    {
+        std::random_device rd;
+        path = fs::temp_directory_path() / (L"dvpp-iconset-" + std::to_wstring(rd()) + L"-" + std::to_wstring(rd()));
+        fs::create_directories(path);
+    }
+    ~TempDir()
+    {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+    fs::path Dir(const std::wstring& name) const
+    {
+        auto p = path / name;
+        fs::create_directories(p);
+        return p;
+    }
+    fs::path File(const std::wstring& name) const
+    {
+        auto p = path / name;
+        std::ofstream(p).put('x');
+        return p;
+    }
+};
+
+BOOST_AUTO_TEST_CASE(IsValidSetName_AcceptsAndRejects)
+{
+    using ToolbarIconSet::IsValidSetName;
+    BOOST_TEST(IsValidSetName(L"Flat"));
+    BOOST_TEST(IsValidSetName(L"My Set (v2)+1_a-b.c"));
+    BOOST_TEST(!IsValidSetName(L""));
+    BOOST_TEST(!IsValidSetName(L"."));
+    BOOST_TEST(!IsValidSetName(L".."));
+    BOOST_TEST(!IsValidSetName(L".import-123"));
+    BOOST_TEST(!IsValidSetName(L"abc."));
+    BOOST_TEST(!IsValidSetName(L"abc "));
+    BOOST_TEST(!IsValidSetName(L"a/b"));
+    BOOST_TEST(!IsValidSetName(L"a\\b"));
+    BOOST_TEST(!IsValidSetName(L"C:x"));
+    BOOST_TEST(!IsValidSetName(L"a&b"));
+    BOOST_TEST(!IsValidSetName(L"Ic\u00F4nes"));
+    BOOST_TEST(!IsValidSetName(L"NUL"));
+    BOOST_TEST(!IsValidSetName(L"nul"));
+    BOOST_TEST(!IsValidSetName(L"CON.txt"));
+    BOOST_TEST(!IsValidSetName(L"com1"));
+    BOOST_TEST(!IsValidSetName(L"LPT9.x"));
+    BOOST_TEST(IsValidSetName(L"COM0"));
+    BOOST_TEST(IsValidSetName(L"console"));
+    BOOST_TEST(!IsValidSetName(L"COM\u00B9"));
+    BOOST_TEST(IsValidSetName(std::wstring(64, L'a')));
+    BOOST_TEST(!IsValidSetName(std::wstring(65, L'a')));
+}
+
+BOOST_AUTO_TEST_CASE(ListSets_FiltersSortsAndDedups)
+{
+    TempDir a, b;
+    a.Dir(L"zeta");
+    a.Dir(L"Alpha");
+    a.File(L"afile");
+    a.Dir(L"NUL");          // invalid name
+    a.Dir(L".import-guid"); // temp import folder
+    a.Dir(L"Ic\u00F4nes");  // non ASCII
+    b.Dir(L"alpha");        // duplicate of Alpha, different case
+    b.Dir(L"Beta");
+    auto sets = ToolbarIconSet::ListSets({a.path, b.path});
+    std::vector<std::wstring> expected{L"Alpha", L"Beta", L"zeta"};
+    BOOST_TEST((sets == expected));
+}
+
+BOOST_AUTO_TEST_CASE(ListSets_MissingRootIsIgnored)
+{
+    TempDir a;
+    a.Dir(L"one");
+    auto sets = ToolbarIconSet::ListSets({a.path / L"does-not-exist", a.path});
+    BOOST_TEST(sets.size() == 1u);
+    BOOST_TEST(ToolbarIconSet::ListSets({}).empty());
+}
+
+BOOST_AUTO_TEST_CASE(ListSets_CapsAt64)
+{
+    TempDir a;
+    for (int i = 0; i < 70; ++i)
+        a.Dir(L"set" + std::to_wstring(1000 + i));
+    BOOST_TEST(ToolbarIconSet::ListSets({a.path}).size() == ToolbarIconSet::kMaxSets);
+}
+
+BOOST_AUTO_TEST_CASE(ResolveSetDir_LocalWinsAndFileDoesNotMask)
+{
+    TempDir local, profile;
+    local.Dir(L"Both");
+    profile.Dir(L"Both");
+    profile.Dir(L"OnlyProfile");
+    local.File(L"OnlyProfile"); // a plain file must not hide the profile folder
+    auto both = ToolbarIconSet::ResolveSetDir({local.path, profile.path}, L"Both");
+    BOOST_REQUIRE(both.has_value());
+    BOOST_TEST((*both == local.path / L"Both"));
+    auto onlyProfile = ToolbarIconSet::ResolveSetDir({local.path, profile.path}, L"OnlyProfile");
+    BOOST_REQUIRE(onlyProfile.has_value());
+    BOOST_TEST((*onlyProfile == profile.path / L"OnlyProfile"));
+    BOOST_TEST(!ToolbarIconSet::ResolveSetDir({local.path, profile.path}, L"missing").has_value());
+}
+
+BOOST_AUTO_TEST_CASE(ResolveSetDir_RejectsInvalidNames)
+{
+    TempDir a;
+    a.Dir(L"ok");
+    for (const std::wstring bad : {L"", L"..", L".", L"C:x", L"NUL", L"CON.txt", L"a/b", L"a\\b", L"abc.", L"abc ", L".hidden"})
+        BOOST_TEST(!ToolbarIconSet::ResolveSetDir({a.path}, bad).has_value());
+    BOOST_TEST(!ToolbarIconSet::ResolveSetDir({a.path}, std::wstring(65, L'a')).has_value());
+}
+
+BOOST_AUTO_TEST_CASE(ResolveIcon_FileOnly)
+{
+    TempDir a;
+    auto set = a.Dir(L"s");
+    std::ofstream(set / L"ID_FILE_OPEN.ico").put('x');
+    fs::create_directories(set / L"ID_FILE_SAVE_LOG.ico"); // a directory, not a file
+    BOOST_TEST(ToolbarIconSet::ResolveIcon(set, L"ID_FILE_OPEN").has_value());
+    BOOST_TEST(!ToolbarIconSet::ResolveIcon(set, L"ID_FILE_SAVE_LOG").has_value());
+    BOOST_TEST(!ToolbarIconSet::ResolveIcon(set, L"ID_VIEW_COPY").has_value());
+}
+
+BOOST_AUTO_TEST_CASE(ValidateNewSetName_Results)
+{
+    using ToolbarIconSet::NameCheck;
+    TempDir local, profile;
+    local.Dir(L"Taken");
+    profile.Dir(L"OnProfile");
+    local.File(L"AFile");
+    auto roots = ToolbarIconSet::Roots{local.path, profile.path};
+    BOOST_TEST((ToolbarIconSet::ValidateNewSetName(L"Fresh", roots) == NameCheck::Ok));
+    BOOST_TEST((ToolbarIconSet::ValidateNewSetName(L"NUL", roots) == NameCheck::Invalid));
+    BOOST_TEST((ToolbarIconSet::ValidateNewSetName(L"", roots) == NameCheck::Invalid));
+    BOOST_TEST((ToolbarIconSet::ValidateNewSetName(L"taken", roots) == NameCheck::AlreadyExists));
+    BOOST_TEST((ToolbarIconSet::ValidateNewSetName(L"ONPROFILE", roots) == NameCheck::AlreadyExists));
+    BOOST_TEST((ToolbarIconSet::ValidateNewSetName(L"afile", roots) == NameCheck::AlreadyExists)); // a file of that name blocks the folder
+}
+
+BOOST_AUTO_TEST_CASE(ValidateNewSetName_PathTooLong)
+{
+    using ToolbarIconSet::NameCheck;
+    TempDir a;
+    // A root so long that <root>\<64-char name>\ID_VIEW_PREVIOUS_BOOKMARK.ico exceeds 240 characters while a 1-char name still fits (the path need not exist).
+    fs::path longRoot = a.path;
+    while (longRoot.native().size() < 180)
+        longRoot /= L"deep-folder-name";
+    auto roots = ToolbarIconSet::Roots{longRoot};
+    BOOST_TEST((ToolbarIconSet::ValidateNewSetName(std::wstring(64, L'a'), roots) == NameCheck::Invalid));
+    BOOST_TEST((ToolbarIconSet::ValidateNewSetName(L"a", roots) == NameCheck::Ok));
+}
+
+BOOST_AUTO_TEST_SUITE_END() // ToolbarIconSetTest
 } // namespace debugviewpp
 } // namespace fusion

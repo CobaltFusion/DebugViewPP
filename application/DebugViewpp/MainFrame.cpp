@@ -4,6 +4,7 @@
 // http://www.boost.org/LICENSE_1_0.txt)
 
 #include <algorithm>
+#include <map>
 #include <filesystem>
 #include "version.h"
 #include <optional>
@@ -42,12 +43,19 @@
 #include "LogView.h"
 #include "MainFrame.h"
 #include "WhatsNewDlg.h"
+#include "ToolbarIconNames.h"
 #include <uxtheme.h>
+#include <shlobj.h>
+#include <knownfolders.h>
 
 namespace fusion {
 namespace debugviewpp {
 
 using namespace std::chrono_literals;
+
+namespace {
+HMENU FindPopupContaining(HMENU menu, UINT commandId);
+}
 
 std::wstring GetPersonalPath()
 {
@@ -162,6 +170,9 @@ BEGIN_MSG_MAP2(CMainFrame)
     COMMAND_ID_HANDLER_EX(ID_OPTIONS_THEME_AUTO,  OnOptionsThemeAuto)
     COMMAND_ID_HANDLER_EX(ID_OPTIONS_THEME_DARK,  OnOptionsThemeDark)
     COMMAND_ID_HANDLER_EX(ID_OPTIONS_THEME_LIGHT, OnOptionsThemeLight)
+    MESSAGE_HANDLER(WM_INITMENUPOPUP, OnInitMenuPopup)
+    COMMAND_ID_HANDLER_EX(ID_ICONSET_DEFAULT, OnIconSetDefault)
+    COMMAND_RANGE_HANDLER_EX(ID_ICONSET_FIRST, ID_ICONSET_LAST, OnIconSetRange)
     MSG_WM_DESTROY(OnDestroy)
     MSG_WM_SETTINGCHANGE(OnSettingChange)
     MSG_WM_THEMECHANGED(OnThemeChanged)
@@ -252,6 +263,7 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
 
     HWND hWndCmdBar = m_cmdBar.Create(*this, rcDefault, nullptr, ATL_SIMPLE_CMDBAR_PANE_STYLE);
     m_cmdBar.AttachMenu(GetMenu());
+    m_iconSetMenu = FindPopupContaining(GetMenu(), ID_ICONSET_DEFAULT);
     m_cmdBar.LoadImages(IDR_MAINFRAME);
     SetMenu(nullptr); // disable second menu bar
 
@@ -263,6 +275,7 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     HWND hWndToolBar =
         CreateSimpleToolBarCtrl(rebar, IDR_MAINFRAME, 0, ATL_SIMPLE_TOOLBAR_PANE_STYLE); // DrMemory: LEAK 1696 direct bytes
     m_hWndMainToolBar = hWndToolBar;
+    m_builtinImages = reinterpret_cast<HIMAGELIST>(::SendMessage(hWndToolBar, TB_GETIMAGELIST, 0, 0));
     AddSimpleReBarBand(hWndToolBar, nullptr, 1);
     UIAddToolBar(hWndToolBar);
 
@@ -308,6 +321,19 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     SetLogFont();
     LoadSettings();
 
+    // Jeu d'icones demande : en cas d'echec le jeu embarque reste en place (sans message), le nom demande
+    // et la valeur du registre sont conserves. try/catch local : une exception ici ne doit pas sauter la fin de OnCreate.
+    try
+    {
+        LoadIconSetSetting();
+        if (!m_requestedIconSet.empty() && !ApplyIconSet(m_requestedIconSet))
+            m_appliedIconSet.clear();
+    }
+    catch (...)
+    {
+        m_appliedIconSet.clear();
+    }
+
     // Ouvrir "What's New" après que la fenêtre principale soit visible
     if (m_showWhatsNew)
         SetTimer(kWhatsNewTimer, 500);
@@ -340,6 +366,7 @@ void CMainFrame::OnClose()
 
 void CMainFrame::OnDestroy()
 {
+    DestroyIconSetImages();
     if (m_rebarSubclass.IsWindow())
         m_rebarSubclass.UnsubclassWindow();
     if (m_statusBarBrush) { DeleteObject(m_statusBarBrush); m_statusBarBrush = nullptr; }
@@ -976,6 +1003,240 @@ void CMainFrame::SaveThemeOverride(ThemeOverride value)
     CRegKey reg;
     if (reg.Create(HKEY_CURRENT_USER, RegistryPath) == ERROR_SUCCESS)
         reg.SetDWORDValue(L"DarkModeOverride", static_cast<DWORD>(value));
+}
+
+namespace {
+
+HMENU FindPopupContaining(HMENU menu, UINT commandId)
+{
+    if (menu == nullptr)
+        return nullptr;
+    const int count = GetMenuItemCount(menu);
+    for (int i = 0; i < count; ++i)
+    {
+        if (GetMenuItemID(menu, i) == commandId)
+            return menu;
+        if (HMENU sub = GetSubMenu(menu, i))
+        {
+            if (HMENU found = FindPopupContaining(sub, commandId))
+                return found;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+ToolbarIconSet::Roots CMainFrame::GetIconSetRoots() const
+{
+    ToolbarIconSet::Roots roots;
+    std::vector<wchar_t> buffer(MAX_PATH);
+    for (;;)
+    {
+        const DWORD n = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+        if (n == 0)
+            break;
+        if (n < buffer.size())
+        {
+            roots.push_back(std::filesystem::path(buffer.data(), buffer.data() + n).parent_path() / L"res");
+            break;
+        }
+        if (buffer.size() >= 32768)
+            break;
+        buffer.resize(buffer.size() * 2);
+    }
+    PWSTR localAppData = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localAppData)))
+        roots.push_back(std::filesystem::path(localAppData) / L"DebugView++" / L"res");
+    CoTaskMemFree(localAppData);
+    return roots;
+}
+
+void CMainFrame::LoadIconSetSetting()
+{
+    CRegKey reg;
+    if (reg.Open(HKEY_CURRENT_USER, RegistryPath, KEY_READ) == ERROR_SUCCESS)
+        m_requestedIconSet = Win32::RegGetStringValue(reg, L"IconSet", L"");
+}
+
+void CMainFrame::SaveIconSetSetting()
+{
+    CRegKey reg;
+    if (reg.Create(HKEY_CURRENT_USER, RegistryPath) != ERROR_SUCCESS)
+        return;
+    if (m_requestedIconSet.empty())
+        reg.DeleteValue(L"IconSet");
+    else
+        reg.SetStringValue(L"IconSet", m_requestedIconSet.c_str());
+}
+
+// Builds a 32-bit image list from the icon set (one image per non-separator button, at index iBitmap) and installs it
+// in the main toolbar. Nothing is modified on failure. Never throws.
+bool CMainFrame::ApplyIconSet(const std::wstring& name)
+{
+    HIMAGELIST himl = nullptr;
+    try
+    {
+        if (!::IsWindow(m_hWndMainToolBar) || m_builtinImages == nullptr)
+            return false;
+        const auto setDir = ToolbarIconSet::ResolveSetDir(GetIconSetRoots(), name);
+        if (!setDir)
+            return false;
+
+        int width = 16;
+        int height = 16;
+        ImageList_GetIconSize(m_builtinImages, &width, &height);
+
+        // iBitmap -> command id, separators excluded (their iBitmap is a width, not an image index)
+        std::map<int, UINT> commandByImage;
+        const int buttonCount = static_cast<int>(::SendMessage(m_hWndMainToolBar, TB_BUTTONCOUNT, 0, 0));
+        for (int i = 0; i < buttonCount; ++i)
+        {
+            TBBUTTON button = {};
+            if (!::SendMessage(m_hWndMainToolBar, TB_GETBUTTON, i, reinterpret_cast<LPARAM>(&button)))
+                continue;
+            if ((button.fsStyle & TBSTYLE_SEP) != 0)
+                continue;
+            commandByImage[button.iBitmap] = static_cast<UINT>(button.idCommand);
+        }
+        if (commandByImage.empty())
+            return false;
+        const int imageCount = commandByImage.rbegin()->first + 1;
+
+        himl = ImageList_Create(width, height, ILC_COLOR32, imageCount, 0);
+        if (himl == nullptr)
+            return false;
+
+        for (int index = 0; index < imageCount; ++index)
+        {
+            HICON icon = nullptr;
+            const auto it = commandByImage.find(index);
+            if (it != commandByImage.end())
+            {
+                if (const wchar_t* iconName = IconNameForCommand(it->second))
+                {
+                    if (const auto path = ToolbarIconSet::ResolveIcon(*setDir, iconName))
+                        icon = static_cast<HICON>(LoadImageW(nullptr, path->c_str(), IMAGE_ICON, width, height, LR_LOADFROMFILE));
+                }
+            }
+            if (icon == nullptr)
+                icon = ImageList_GetIcon(m_builtinImages, index, ILD_NORMAL); // fallback: the built-in icon of the same button
+            if (icon == nullptr)
+            {
+                ImageList_Destroy(himl);
+                return false;
+            }
+            const int added = ImageList_AddIcon(himl, icon);
+            DestroyIcon(icon);
+            if (added < 0)
+            {
+                ImageList_Destroy(himl);
+                return false;
+            }
+        }
+
+        ::SendMessage(m_hWndMainToolBar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(himl));
+        if (m_customImages != nullptr)
+            ImageList_Destroy(m_customImages); // only after the new list is installed
+        m_customImages = himl;
+        m_appliedIconSet = name;
+        ::InvalidateRect(m_hWndMainToolBar, nullptr, TRUE);
+        return true;
+    }
+    catch (...)
+    {
+        if (himl != nullptr)
+            ImageList_Destroy(himl);
+        return false;
+    }
+}
+
+void CMainFrame::ApplyDefaultIconSet()
+{
+    if (::IsWindow(m_hWndMainToolBar) && m_builtinImages != nullptr)
+    {
+        ::SendMessage(m_hWndMainToolBar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(m_builtinImages));
+        ::InvalidateRect(m_hWndMainToolBar, nullptr, TRUE);
+    }
+    if (m_customImages != nullptr)
+    {
+        ImageList_Destroy(m_customImages);
+        m_customImages = nullptr;
+    }
+    m_appliedIconSet.clear();
+}
+
+// Called from OnDestroy: the toolbar child still exists, so detach the lists before destroying them.
+void CMainFrame::DestroyIconSetImages()
+{
+    if (::IsWindow(m_hWndMainToolBar))
+        ::SendMessage(m_hWndMainToolBar, TB_SETIMAGELIST, 0, 0);
+    if (m_customImages != nullptr)
+    {
+        ImageList_Destroy(m_customImages);
+        m_customImages = nullptr;
+    }
+    if (m_builtinImages != nullptr)
+    {
+        ImageList_Destroy(m_builtinImages);
+        m_builtinImages = nullptr;
+    }
+}
+
+// Rebuilds the "Icon Set" submenu each time it opens. Always lets the message through: CUpdateUI and the command bar
+// rely on it to refresh the checks and grays of every other menu.
+LRESULT CMainFrame::OnInitMenuPopup(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& bHandled)
+{
+    bHandled = FALSE;
+    if (m_iconSetMenu == nullptr || reinterpret_cast<HMENU>(wParam) != m_iconSetMenu)
+        return 0;
+    try
+    {
+        CMenuHandle menu(m_iconSetMenu);
+        while (menu.GetMenuItemCount() > 0)
+            menu.RemoveMenu(0, MF_BYPOSITION);
+
+        const UINT state = m_importing ? MF_GRAYED : MF_ENABLED;
+        menu.AppendMenu(MF_STRING | state, ID_ICONSET_DEFAULT, L"Default (built-in)");
+        m_menuIconSets = ToolbarIconSet::ListSets(GetIconSetRoots());
+        UINT checked = ID_ICONSET_DEFAULT;
+        for (size_t i = 0; i < m_menuIconSets.size(); ++i)
+        {
+            const UINT id = ID_ICONSET_FIRST + static_cast<UINT>(i);
+            menu.AppendMenu(MF_STRING | state, id, m_menuIconSets[i].c_str());
+            if (!m_appliedIconSet.empty() && _wcsicmp(m_menuIconSets[i].c_str(), m_appliedIconSet.c_str()) == 0)
+                checked = id;
+        }
+        menu.CheckMenuRadioItem(ID_ICONSET_DEFAULT, ID_ICONSET_LAST, checked, MF_BYCOMMAND);
+    }
+    catch (...)
+    {
+    }
+    return 0;
+}
+
+void CMainFrame::OnIconSetDefault(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
+{
+    ApplyDefaultIconSet();
+    m_requestedIconSet.clear();
+    SaveIconSetSetting();
+}
+
+void CMainFrame::OnIconSetRange(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*/)
+{
+    const size_t index = static_cast<size_t>(nID - ID_ICONSET_FIRST);
+    if (index >= m_menuIconSets.size() || m_importing)
+        return;
+    const std::wstring name = m_menuIconSets[index];
+    if (ApplyIconSet(name))
+    {
+        m_requestedIconSet = name;
+        SaveIconSetSetting();
+    }
+    else
+    {
+        MessageBox(L"This icon set could not be loaded.", L"DebugView++", MB_ICONWARNING | MB_OK);
+    }
 }
 
 bool CMainFrame::FindNext(const std::wstring& text)

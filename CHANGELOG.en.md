@@ -1,5 +1,14 @@
 # DebugView++ — Release Notes
 
+## v1.24.0.0 — 2026-10-15
+
+### Toolbar icon sets
+
+- The **View > Themes > Icon Set** menu lets you choose the icon set of the main toolbar. A set is a folder of `ID_*.ico` files (for example `ID_FILE_OPEN.ico`), placed either in `res\` next to `Debugviewpp.exe` or in `%LOCALAPPDATA%\DebugView++\res\`. Icons with transparency (32-bit alpha) are supported, which suits the dark theme.
+- The choice applies immediately, without a restart, and is remembered. An icon missing from a set falls back to the built-in icon of the same button; **Default (built-in)** restores the original icons.
+- If the same set name exists in both locations, the one next to the executable is used.
+- The three color theme choices (**Auto**, **Always Dark**, **Always Light**) are now grouped under the **View > Themes > Color Theme** submenu.
+- **Fix**: the toolbar's image list was never released on exit.
 ## v1.23.1.0 — 2026-10-09
 
 ### Single instance

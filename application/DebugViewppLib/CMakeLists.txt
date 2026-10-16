@@ -36,6 +36,7 @@ add_library(${PROJECT_NAME}
     TestSource.cpp
     ThemePalette.cpp
     TimelineDC.cpp
+    ToolbarIconSet.cpp
     VectorLineBuffer.cpp
 )
 

@@ -38,6 +38,7 @@ using ATL::CString;
 #include "RunDlg.h"
 #include "LogView.h"
 #include "ThemeManager.h"
+#include "DebugViewppLib/ToolbarIconSet.h"
 #include "ThemeMessages.h"
 #include "SingleInstance.h"
 #include "DebugViewppLib/Colors.h"
@@ -615,6 +616,17 @@ private:
     void SetStatusBarPaneText(int paneIndex, const std::wstring& text);
     void RecreateStatusBarBrush();
 
+    // Jeux d'icones de la toolbar
+    ToolbarIconSet::Roots GetIconSetRoots() const;
+    void LoadIconSetSetting();
+    void SaveIconSetSetting();
+    bool ApplyIconSet(const std::wstring& name);
+    void ApplyDefaultIconSet();
+    void DestroyIconSetImages();
+    LRESULT OnInitMenuPopup(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
+    void OnIconSetDefault(UINT uNotifyCode, int nID, CWindow wndCtl);
+    void OnIconSetRange(UINT uNotifyCode, int nID, CWindow wndCtl);
+
     void OnLogClear(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogCrop(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogPause(UINT uNotifyCode, int nID, CWindow wndCtl);
@@ -654,6 +666,13 @@ private:
     HWND m_hWndMainToolBar = nullptr; // toolbar d'icones (Open/Save/Pause/...), bande du ReBar distincte de m_hWndToolBar (le ReBar lui-meme)
     CDarkStatusBarCtrl m_statusBar;
     HBRUSH m_statusBarBrush = nullptr;
+    HIMAGELIST m_builtinImages = nullptr;  // liste d'images creee par WTL pour la toolbar (propriete de la frame)
+    HIMAGELIST m_customImages = nullptr;   // liste du jeu d'icones actif (nullptr = jeu embarque)
+    std::wstring m_requestedIconSet;       // jeu demande (registre) ; vide = Default
+    std::wstring m_appliedIconSet;         // jeu reellement en place ; vide = Default
+    HMENU m_iconSetMenu = nullptr;         // popup View > Themes > Icon Set
+    std::vector<std::wstring> m_menuIconSets; // jeux listes a la derniere ouverture du menu
+    bool m_importing = false;
     CDarkRebarSubclass m_rebarSubclass;
     std::array<std::wstring, 5> m_statusBarPaneText;
     std::array<bool, 5> m_statusBarPaneOwnerDraw{}; // reflete, par pane, le style SBT_OWNERDRAW deja applique

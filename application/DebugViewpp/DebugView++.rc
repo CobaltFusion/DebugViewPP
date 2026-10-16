@@ -142,9 +142,16 @@ BEGIN
         END
         POPUP "&Themes"
         BEGIN
-            MENUITEM "Auto (System)",           ID_OPTIONS_THEME_AUTO
-            MENUITEM "Always Dark",             ID_OPTIONS_THEME_DARK
-            MENUITEM "Always Light",            ID_OPTIONS_THEME_LIGHT
+            POPUP "&Color Theme"
+            BEGIN
+                MENUITEM "Auto (System)",       ID_OPTIONS_THEME_AUTO
+                MENUITEM "Always Dark",         ID_OPTIONS_THEME_DARK
+                MENUITEM "Always Light",        ID_OPTIONS_THEME_LIGHT
+            END
+            POPUP "&Icon Set"
+            BEGIN
+                MENUITEM "Default (built-in)",  ID_ICONSET_DEFAULT
+            END
         END
         MENUITEM "Filters...\tF5",              ID_VIEW_FILTER
     END

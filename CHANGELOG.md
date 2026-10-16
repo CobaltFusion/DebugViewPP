@@ -1,5 +1,14 @@
 # DebugView++ — Notes de version
 
+## v1.24.0.0 — 2026-10-15
+
+### Jeux d'icônes de la barre d'outils
+
+- Le menu **View > Themes > Icon Set** permet de choisir le jeu d'icônes de la barre d'outils principale. Un jeu est un dossier contenant des fichiers `ID_*.ico` (par exemple `ID_FILE_OPEN.ico`), posé soit dans `res\` à côté de `Debugviewpp.exe`, soit dans `%LOCALAPPDATA%\DebugView++\res\`. Les icônes avec transparence (alpha 32 bits) sont prises en charge, ce qui convient au thème sombre.
+- Le choix s'applique immédiatement, sans redémarrage, et est mémorisé. Une icône absente d'un jeu est remplacée par l'icône d'origine du même bouton ; **Default (built-in)** restaure les icônes d'origine.
+- Si un même nom de jeu existe dans les deux emplacements, celui qui se trouve à côté de l'exécutable est utilisé.
+- Les trois choix de thème de couleurs (**Auto**, **Always Dark**, **Always Light**) sont regroupés dans le sous-menu **View > Themes > Color Theme**.
+- **Correctif** : la liste d'images de la barre d'outils n'était jamais libérée à la fermeture.
 ## v1.23.1.0 — 2026-10-09
 
 ### Instance unique
