@@ -250,6 +250,29 @@ public:
 class CDarkTabCtrl : public CDotNetTabCtrlImpl<CDarkTabCtrl, SelectedTabItem>
 {
 public:
+    // typedef : la virgule des arguments template couperait les arguments de la macro CHAIN_MSG_MAP.
+    typedef CDotNetTabCtrlImpl<CDarkTabCtrl, SelectedTabItem> baseClass;
+
+    BEGIN_MSG_MAP(CDarkTabCtrl)
+        MESSAGE_HANDLER(WM_SETTINGCHANGE, OnDarkSettingChange)
+        MESSAGE_HANDLER(WM_SYSCOLORCHANGE, OnDarkSettingChange)
+        CHAIN_MSG_MAP(baseClass)
+    END_MSG_MAP()
+
+    // La classe de base recree m_hbrBackground depuis COLOR_BTNFACE (blanc en theme
+    // clair) a chaque WM_SETTINGCHANGE/WM_SYSCOLORCHANGE (DotNetTabCtrl.h, OnSettingChange),
+    // ce qui laissait la bande derriere les onglets blanche apres tout broadcast systeme
+    // (ex. WM_SETTINGCHANGE emis par explorer.exe). On re-applique donc le theme sombre
+    // juste apres le traitement de la base.
+    LRESULT OnDarkSettingChange(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        CDotNetTabCtrlImpl<CDarkTabCtrl, SelectedTabItem>::OnSettingChange(uMsg, wParam, lParam, bHandled);
+        if (ThemeManager::Get().IsDark())
+            RefreshThemeColors();
+        bHandled = TRUE;
+        return 0;
+    }
+
     void RefreshThemeColors()
     {
         if (!m_hbrBackground.IsNull())
@@ -560,6 +583,7 @@ private:
     SelectionInfo GetLogFileRange() const;
     void UpdateUI();
     void UpdateStatusBar();
+    void LoadWindowPlacement();
     bool LoadSettings();
     void SaveSettings();
 

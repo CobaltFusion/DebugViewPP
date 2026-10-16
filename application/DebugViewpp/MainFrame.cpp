@@ -265,6 +265,14 @@ BOOL CMainFrame::OnIdle()
 
 LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
 {
+    // Repositionner/redimensionner la fenetre AVANT de creer le moindre controle
+    // enfant : sinon le ReBar/toolbar/vue sont d'abord disposes selon la taille
+    // CW_USEDEFAULT de creation, puis re-disposes une seconde fois lorsque
+    // LoadSettings() (plus bas, une fois les enfants crees) appelle
+    // SetWindowPlacement — ce second relayout peut etre visible (fenetre/vue qui
+    // "saute" a sa position) si le dessin a deja commence a ce moment-la.
+    LoadWindowPlacement();
+
     m_notifyIconData.cbSize = 0;
 
     HWND hWndCmdBar = m_cmdBar.Create(*this, rcDefault, nullptr, ATL_SIMPLE_CMDBAR_PANE_STYLE);
@@ -799,7 +807,7 @@ int CMainFrame::LogFontSizeToPointSize(int logFontSize)
     return -MulDiv(logFontSize, 72, GetDeviceCaps(dc, LOGPIXELSY));
 }
 
-bool CMainFrame::LoadSettings()
+void CMainFrame::LoadWindowPlacement()
 {
     auto mutex = Win32::CreateMutex(nullptr, false, L"Local\\DebugView++");
     Win32::MutexLock lock(mutex.get());
@@ -810,28 +818,6 @@ bool CMainFrame::LoadSettings()
     DWORD cy = 0;
     CRegKey reg;
     reg.Create(HKEY_CURRENT_USER, RegistryPath);
-
-    // Détection de mise à jour pour "What's New"
-    {
-        auto lastVer = Win32::RegGetStringValue(reg, L"LastVersion", L"0.0.0.0");
-        std::wstring curVer(VERSION_STR, &VERSION_STR[strlen(VERSION_STR)]);
-        auto parseVer = [](const std::wstring& v) {
-            std::array<int, 4> p = {};
-            int i = 0;
-            std::wistringstream ss(v);
-            std::wstring tok;
-            while (std::getline(ss, tok, L'.') && i < 4)
-                try { p[i++] = std::stoi(tok); } catch (...) {}
-            return p;
-        };
-        // Comparer uniquement MAJOR.MINOR.PATCH (les 3 premiers chiffres)
-        // Le 4e chiffre (build) ne déclenche pas la boîte de dialogue
-        auto curParts  = parseVer(curVer);
-        auto lastParts = parseVer(lastVer);
-        std::array<int,3> cur3  = { curParts[0],  curParts[1],  curParts[2] };
-        std::array<int,3> last3 = { lastParts[0], lastParts[1], lastParts[2] };
-        m_showWhatsNew = (cur3 > last3);
-    }
 
     if (reg.QueryDWORDValue(L"X", x) == ERROR_SUCCESS &&
         reg.QueryDWORDValue(L"Y", y) == ERROR_SUCCESS &&
@@ -874,6 +860,37 @@ bool CMainFrame::LoadSettings()
         // Ignore errors, the worst that can happen is that the window doesn't
         // appear at the correct position, but this is not the end of the world.
         ::SetWindowPlacement(*this, &placement);
+    }
+}
+
+bool CMainFrame::LoadSettings()
+{
+    auto mutex = Win32::CreateMutex(nullptr, false, L"Local\\DebugView++");
+    Win32::MutexLock lock(mutex.get());
+
+    CRegKey reg;
+    reg.Create(HKEY_CURRENT_USER, RegistryPath);
+
+    // Détection de mise à jour pour "What's New"
+    {
+        auto lastVer = Win32::RegGetStringValue(reg, L"LastVersion", L"0.0.0.0");
+        std::wstring curVer(VERSION_STR, &VERSION_STR[strlen(VERSION_STR)]);
+        auto parseVer = [](const std::wstring& v) {
+            std::array<int, 4> p = {};
+            int i = 0;
+            std::wistringstream ss(v);
+            std::wstring tok;
+            while (std::getline(ss, tok, L'.') && i < 4)
+                try { p[i++] = std::stoi(tok); } catch (...) {}
+            return p;
+        };
+        // Comparer uniquement MAJOR.MINOR.PATCH (les 3 premiers chiffres)
+        // Le 4e chiffre (build) ne déclenche pas la boîte de dialogue
+        auto curParts  = parseVer(curVer);
+        auto lastParts = parseVer(lastVer);
+        std::array<int,3> cur3  = { curParts[0],  curParts[1],  curParts[2] };
+        std::array<int,3> last3 = { lastParts[0], lastParts[1], lastParts[2] };
+        m_showWhatsNew = (cur3 > last3);
     }
 
     m_linkViews = Win32::RegGetDWORDValue(reg, L"LinkViews", 0) != 0;
@@ -2169,6 +2186,14 @@ LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
     // RDW_UPDATENOW : un repaint synchrone immediat de toute la hierarchie (avec une
     // LogView potentiellement tres grande) risque un gel visible ; RDW_INVALIDATE
     // laisse la boucle de messages repeindre normalement.
+    //
+    // Note : un essai de RDW_UPDATENOW conditionnel (uniquement fenetre pas encore
+    // visible, au demarrage) pour tenter de corriger un flash clair pendant
+    // l'animation d'ouverture DWM a ete tente puis abandonne — constate
+    // empiriquement comme aggravant le probleme (le contenu LogView restait blanc
+    // beaucoup plus longtemps avant de basculer au theme sombre, au lieu du flash
+    // bref precedent). Cause non comprise ; ne pas reintroduire sans investigation
+    // plus poussee du mecanisme exact.
     RedrawWindow(nullptr, nullptr,
         RDW_FRAME | RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 
