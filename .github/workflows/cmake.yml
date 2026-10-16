@@ -20,6 +20,8 @@ jobs:
     steps:
     - uses: actions/checkout@v3
 
+    # libarchive comes from vcpkg (vcpkg.json). CMakeLists.txt picks the vcpkg toolchain from VCPKG_INSTALLATION_ROOT,
+    # which the windows-2022 image provides (C:\vcpkg); the first configure builds zlib, liblzma and libarchive.
     - name: Configure CMake
       # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
       # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type

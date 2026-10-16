@@ -44,6 +44,10 @@
 #include "MainFrame.h"
 #include "WhatsNewDlg.h"
 #include "ToolbarIconNames.h"
+#include "IconSetNameDlg.h"
+#include "DebugViewppLib/IconSetImporter.h"
+#include <atomic>
+#include <thread>
 #include <uxtheme.h>
 #include <shlobj.h>
 #include <knownfolders.h>
@@ -172,6 +176,8 @@ BEGIN_MSG_MAP2(CMainFrame)
     COMMAND_ID_HANDLER_EX(ID_OPTIONS_THEME_LIGHT, OnOptionsThemeLight)
     MESSAGE_HANDLER(WM_INITMENUPOPUP, OnInitMenuPopup)
     COMMAND_ID_HANDLER_EX(ID_ICONSET_DEFAULT, OnIconSetDefault)
+    COMMAND_ID_HANDLER_EX(ID_ICONSET_ADD_ARCHIVE, OnIconSetAddArchive)
+    MESSAGE_HANDLER(WM_ICONSET_IMPORTED, OnIconSetImported)
     COMMAND_RANGE_HANDLER_EX(ID_ICONSET_FIRST, ID_ICONSET_LAST, OnIconSetRange)
     MSG_WM_DESTROY(OnDestroy)
     MSG_WM_SETTINGCHANGE(OnSettingChange)
@@ -366,6 +372,8 @@ void CMainFrame::OnClose()
 
 void CMainFrame::OnDestroy()
 {
+    if (m_importJob)
+        m_importJob->cancel = true; // never joined: the worker owns its state and must not block closing
     DestroyIconSetImages();
     if (m_rebarSubclass.IsWindow())
         m_rebarSubclass.UnsubclassWindow();
@@ -490,7 +498,7 @@ void CMainFrame::UpdateStatusBar()
 {
     auto isearch = GetView().GetHighlightText();
     std::wstring search = wstringbuilder() << L"Searching: \"" << isearch << L"\"";
-    SetStatusBarPaneText(ID_DEFAULT_PANE, isearch.empty() ? (m_pLocalReader != nullptr ? std::wstring(L"Ready") : std::wstring(L"Paused")) : search);
+    SetStatusBarPaneText(ID_DEFAULT_PANE, m_importing ? std::wstring(L"Importing icon set...") : isearch.empty() ? (m_pLocalReader != nullptr ? std::wstring(L"Ready") : std::wstring(L"Paused")) : search);
     SetStatusBarPaneText(ID_SELECTION_PANE, GetSelectionInfoText(L"Selected", GetView().GetSelectedRange()));
     SetStatusBarPaneText(ID_VIEW_PANE, GetSelectionInfoText(L"View", GetView().GetViewRange()));
     SetStatusBarPaneText(ID_LOGFILE_PANE, GetSelectionInfoText(L"Log", GetLogFileRange()));
@@ -1208,6 +1216,8 @@ LRESULT CMainFrame::OnInitMenuPopup(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lPara
                 checked = id;
         }
         menu.CheckMenuRadioItem(ID_ICONSET_DEFAULT, ID_ICONSET_LAST, checked, MF_BYCOMMAND);
+        menu.AppendMenu(MF_SEPARATOR);
+        menu.AppendMenu(MF_STRING | state, ID_ICONSET_ADD_ARCHIVE, L"Add from archive...");
     }
     catch (...)
     {
@@ -1237,6 +1247,110 @@ void CMainFrame::OnIconSetRange(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*
     {
         MessageBox(L"This icon set could not be loaded.", L"DebugView++", MB_ICONWARNING | MB_OK);
     }
+}
+
+namespace {
+
+// Posted by the worker thread; the receiving window owns it.
+struct IconSetImportOutcome
+{
+    ImportResult result;
+    std::wstring name;
+};
+
+} // namespace
+
+void CMainFrame::OnIconSetAddArchive(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
+{
+    if (m_importing)
+        return;
+    try
+    {
+        CFileDialog dlg(TRUE, nullptr, nullptr, OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY,
+                        L"Icon set archives (*.zip;*.7z)\0*.zip;*.7z\0All files (*.*)\0*.*\0\0", m_hWnd);
+        if (dlg.DoModal(m_hWnd) != IDOK)
+            return;
+
+        const auto roots = GetIconSetRoots();
+        std::filesystem::path archive(dlg.m_szFileName);
+        std::wstring name = archive.stem().wstring();
+        while (ToolbarIconSet::ValidateNewSetName(name, roots) != ToolbarIconSet::NameCheck::Ok)
+        {
+            CIconSetNameDlg nameDlg(name, roots);
+            if (nameDlg.DoModal(m_hWnd) != IDOK)
+                return;
+            name = nameDlg.GetName();
+        }
+
+        auto job = std::make_shared<IconSetImportJob>();
+        job->archive = std::move(archive);
+        job->roots = roots;
+        job->name = name;
+        for (const auto& command : GetIconCommands())
+            job->expected.push_back(command.name);
+        job->hwnd = m_hWnd;
+        m_importJob = job;
+        m_importing = true;
+
+        std::thread([job] {
+            auto* outcome = new IconSetImportOutcome;
+            outcome->name = job->name;
+            try
+            {
+                outcome->result = ImportArchive(job->archive, job->roots, job->name, job->expected, job->cancel);
+            }
+            catch (...)
+            {
+                outcome->result = ImportResult{};
+                outcome->result.error = L"Unexpected error while importing the archive.";
+            }
+            if (!::IsWindow(job->hwnd) || !::PostMessageW(job->hwnd, WM_ICONSET_IMPORTED, 0, reinterpret_cast<LPARAM>(outcome)))
+                delete outcome; // nobody will receive it
+        }).detach();
+    }
+    catch (...)
+    {
+        m_importing = false;
+        m_importJob.reset();
+        MessageBox(L"The import could not be started.", L"DebugView++", MB_ICONWARNING | MB_OK);
+    }
+}
+
+LRESULT CMainFrame::OnIconSetImported(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM lParam, BOOL& /*bHandled*/)
+{
+    std::unique_ptr<IconSetImportOutcome> outcome(reinterpret_cast<IconSetImportOutcome*>(lParam));
+    m_importing = false;
+    m_importJob.reset();
+    if (!outcome)
+        return 0;
+
+    const auto& result = outcome->result;
+    if (!result.ok)
+    {
+        MessageBox((L"The icon set could not be imported: " + result.error).c_str(), L"DebugView++", MB_ICONWARNING | MB_OK);
+        return 0;
+    }
+
+    std::wstring message;
+    if (ApplyIconSet(outcome->name))
+    {
+        m_requestedIconSet = outcome->name;
+        SaveIconSetSetting();
+        const auto roots = GetIconSetRoots();
+        const bool nextToExe = !roots.empty() && result.rootUsed == roots.front();
+        message = L"Icon set '" + outcome->name + L"' installed " + (nextToExe ? L"next to the executable." : L"in your user profile.");
+    }
+    else
+    {
+        message = L"Icon set '" + outcome->name + L"' was imported but could not be applied.";
+    }
+    if (!result.missing.empty())
+    {
+        message += L"\n\n" + std::to_wstring(result.imported) + L" of " + std::to_wstring(result.imported + result.missing.size()) +
+                   L" icons imported; the others use the built-in icons.";
+    }
+    MessageBox(message.c_str(), L"DebugView++", MB_ICONINFORMATION | MB_OK);
+    return 0;
 }
 
 bool CMainFrame::FindNext(const std::wstring& text)

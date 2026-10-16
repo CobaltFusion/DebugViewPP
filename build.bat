@@ -1,3 +1,4 @@
+:: libarchive comes from vcpkg (vcpkg.json): set VCPKG_ROOT to a vcpkg checkout, or pass -DCMAKE_GENERATOR_INSTANCE=<Visual Studio install dir> to use the vcpkg bundled with Visual Studio.
 :: if the nuget package configuration fails, make sure
 :: Tools -> Options -> NuGet Package Manager -> Package Sources contains 'https://api.nuget.org/v3/index.json.'
 

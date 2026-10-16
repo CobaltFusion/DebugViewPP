@@ -8,6 +8,24 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 include(CMakeLists.buildnumber)
 include(CMakeLists.nuget)
 
+# vcpkg (manifest mode, see vcpkg.json): libarchive for the toolbar icon-set import.
+# The toolchain must be selected before project(). Order: explicit -DCMAKE_TOOLCHAIN_FILE, VCPKG_ROOT,
+# VCPKG_INSTALLATION_ROOT (GitHub Actions), then the vcpkg bundled with the Visual Studio instance.
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
+    foreach(vcpkg_candidate "$ENV{VCPKG_ROOT}" "$ENV{VCPKG_INSTALLATION_ROOT}" "${CMAKE_GENERATOR_INSTANCE}/VC/vcpkg")
+        if(vcpkg_candidate AND EXISTS "${vcpkg_candidate}/scripts/buildsystems/vcpkg.cmake")
+            set(CMAKE_TOOLCHAIN_FILE "${vcpkg_candidate}/scripts/buildsystems/vcpkg.cmake" CACHE STRING "vcpkg toolchain")
+            break()
+        endif()
+    endforeach()
+endif()
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
+    message(FATAL_ERROR "vcpkg not found (libarchive is required, see vcpkg.json): set VCPKG_ROOT, pass -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake, or pass -DCMAKE_GENERATOR_INSTANCE=<Visual Studio install dir> to use the vcpkg bundled with Visual Studio.")
+endif()
+if(NOT DEFINED VCPKG_TARGET_TRIPLET)
+    # static CRT, matches CMAKE_MSVC_RUNTIME_LIBRARY (MultiThreaded)
+    set(VCPKG_TARGET_TRIPLET "x64-windows-static" CACHE STRING "vcpkg triplet")
+endif()
 MESSAGE("Building DebugViewpp version: ${DEBUGVIEW_VERSION}")
 
 project(
@@ -20,6 +38,15 @@ project(
 
 enable_testing()
 
+find_package(LibArchive REQUIRED) # vcpkg manifest dependency, see vcpkg.json
+# FindLibArchive records a single library file, and vcpkg's debug directory comes first on the search path, so a
+# Release build would link the debug build (compiled against the debug CRT). Select the matching build per configuration.
+set(libarchive_triplet_dir "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
+if(TARGET LibArchive::LibArchive AND EXISTS "${libarchive_triplet_dir}/lib/archive.lib")
+    set_target_properties(LibArchive::LibArchive PROPERTIES
+        IMPORTED_LOCATION "${libarchive_triplet_dir}/lib/archive.lib"
+        IMPORTED_LOCATION_DEBUG "${libarchive_triplet_dir}/debug/lib/archive.lib")
+endif()
 add_compile_options(/MP)
 
 if(BUILD_WITH_ASAN)

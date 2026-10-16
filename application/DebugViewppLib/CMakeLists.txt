@@ -34,6 +34,7 @@ add_library(${PROJECT_NAME}
     SocketReader.cpp
     SourceType.cpp
     TestSource.cpp
+    IconSetImporter.cpp
     ThemePalette.cpp
     TimelineDC.cpp
     ToolbarIconSet.cpp
@@ -51,7 +52,10 @@ PRIVATE
     nuget::wtl
     dv::cobaltfusion
     dv::win32
+    LibArchive::LibArchive
 )
+
+target_compile_definitions(${PROJECT_NAME} PRIVATE LIBARCHIVE_STATIC)
 
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>

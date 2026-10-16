@@ -15,6 +15,7 @@ configure_file(
 add_executable(Debugviewpp
     AboutDlg.cpp
     WhatsNewDlg.cpp
+    IconSetNameDlg.cpp
     CLogViewTabItem2.cpp
     DebugView++.cpp
     DropTargetSupport.cpp

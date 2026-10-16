@@ -6,6 +6,8 @@
 #pragma once
 
 #include <array>
+#include <atomic>
+#include <filesystem>
 #include <memory>
 
 #include "atleverything.h"
@@ -532,6 +534,7 @@ private:
     };
     static constexpr UINT_PTR kResumeTooltipTimer = 100;
     static constexpr UINT_PTR kWhatsNewTimer = 101;
+    static constexpr UINT WM_ICONSET_IMPORTED = WM_APP + 3; // posted by the icon-set import worker thread (LPARAM = outcome, owned by the receiver)
 
     DECLARE_MSG_MAP()
 
@@ -626,6 +629,8 @@ private:
     LRESULT OnInitMenuPopup(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
     void OnIconSetDefault(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnIconSetRange(UINT uNotifyCode, int nID, CWindow wndCtl);
+    void OnIconSetAddArchive(UINT uNotifyCode, int nID, CWindow wndCtl);
+    LRESULT OnIconSetImported(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
 
     void OnLogClear(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnLogCrop(UINT uNotifyCode, int nID, CWindow wndCtl);
@@ -673,6 +678,16 @@ private:
     HMENU m_iconSetMenu = nullptr;         // popup View > Themes > Icon Set
     std::vector<std::wstring> m_menuIconSets; // jeux listes a la derniere ouverture du menu
     bool m_importing = false;
+    struct IconSetImportJob // state shared with the detached worker thread
+    {
+        std::filesystem::path archive;
+        ToolbarIconSet::Roots roots;
+        std::wstring name;
+        std::vector<std::wstring> expected;
+        std::atomic<bool> cancel{false};
+        HWND hwnd = nullptr;
+    };
+    std::shared_ptr<IconSetImportJob> m_importJob;
     CDarkRebarSubclass m_rebarSubclass;
     std::array<std::wstring, 5> m_statusBarPaneText;
     std::array<bool, 5> m_statusBarPaneOwnerDraw{}; // reflete, par pane, le style SBT_OWNERDRAW deja applique

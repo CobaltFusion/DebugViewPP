@@ -32,6 +32,11 @@
 #include "DebugViewppLib/ThemePalette.h"
 #include "ThemeState.h"
 #include "DebugViewppLib/ToolbarIconSet.h"
+#include "DebugViewppLib/IconSetImporter.h"
+#include <archive.h>
+#include <archive_entry.h>
+#include <atomic>
+#include <chrono>
 
 namespace fusion {
 namespace debugviewpp {
@@ -1192,5 +1197,288 @@ BOOST_AUTO_TEST_CASE(ValidateNewSetName_PathTooLong)
 }
 
 BOOST_AUTO_TEST_SUITE_END() // ToolbarIconSetTest
+
+BOOST_AUTO_TEST_SUITE(IconSetImporterTest)
+
+namespace fs = std::filesystem;
+using ToolbarIconSetTest::TempDir;
+
+struct ArcEntry
+{
+    std::wstring name;
+    std::vector<unsigned char> data;
+};
+
+std::vector<unsigned char> IcoBytes(std::size_t size = 40, unsigned char fill = 7)
+{
+    std::vector<unsigned char> data(size, fill);
+    data[0] = 0;
+    data[1] = 0;
+    data[2] = 1;
+    data[3] = 0;
+    return data;
+}
+
+std::string WideToUtf8(const std::wstring& text)
+{
+    const int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string result(static_cast<std::size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), result.data(), size, nullptr, nullptr);
+    return result;
+}
+
+// Writes a ZIP or 7z archive with libarchive's writer.
+void WriteArchive(const fs::path& path, bool sevenZip, const std::vector<ArcEntry>& entries, bool encrypt = false)
+{
+    archive* a = archive_write_new();
+    BOOST_REQUIRE(a != nullptr);
+    if (sevenZip)
+    {
+        archive_write_set_format_7zip(a);
+    }
+    else
+    {
+        archive_write_set_format_zip(a);
+        archive_write_set_options(a, "zip:hdrcharset=UTF-8");
+    }
+    if (encrypt)
+    {
+        BOOST_REQUIRE(archive_write_set_options(a, "zip:encryption=zipcrypt") == ARCHIVE_OK);
+        BOOST_REQUIRE(archive_write_set_passphrase(a, "secret") == ARCHIVE_OK);
+    }
+    BOOST_REQUIRE(archive_write_open_filename_w(a, path.c_str()) == ARCHIVE_OK);
+    for (const auto& e : entries)
+    {
+        archive_entry* entry = archive_entry_new();
+        const auto utf8Name = WideToUtf8(e.name);
+        archive_entry_update_pathname_utf8(entry, utf8Name.c_str());
+        archive_entry_set_size(entry, static_cast<la_int64_t>(e.data.size()));
+        archive_entry_set_filetype(entry, AE_IFREG);
+        archive_entry_set_perm(entry, 0644);
+        BOOST_REQUIRE(archive_write_header(a, entry) == ARCHIVE_OK);
+        if (!e.data.empty())
+            archive_write_data(a, e.data.data(), e.data.size());
+        archive_entry_free(entry);
+    }
+    archive_write_close(a);
+    archive_write_free(a);
+}
+
+const std::vector<std::wstring>& Expected()
+{
+    static const std::vector<std::wstring> names = {L"ID_FILE_OPEN",  L"ID_FILE_SAVE_LOG",  L"ID_VIEW_COPY",       L"ID_LOG_CLEAR",
+                                                    L"ID_LOG_PAUSE", L"ID_LOG_DISPLAY_PAUSE", L"ID_VIEW_SCROLL",   L"ID_VIEW_TIME",
+                                                    L"ID_OPTIONS_FONT", L"ID_VIEW_FILTER",   L"ID_OPTIONS_LINKVIEWS", L"ID_VIEW_BOOKMARK",
+                                                    L"ID_VIEW_PREVIOUS_BOOKMARK", L"ID_VIEW_NEXT_BOOKMARK", L"ID_VIEW_CLEAR_BOOKMARKS"};
+    return names;
+}
+
+std::vector<ArcEntry> FullSet(const std::wstring& prefix = L"")
+{
+    std::vector<ArcEntry> entries;
+    for (const auto& n : Expected())
+        entries.push_back({prefix + n + L".ico", IcoBytes()});
+    return entries;
+}
+
+bool NoTempFolders(const fs::path& root)
+{
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(root, ec))
+        if (e.path().filename().wstring().rfind(L".import-", 0) == 0)
+            return false;
+    return true;
+}
+
+struct ImporterFixture
+{
+    TempDir local;
+    TempDir profile;
+    TempDir work;
+    std::atomic<bool> cancel{false};
+    ToolbarIconSet::Roots roots{local.path / L"res", profile.path};
+    ImportResult Import(const fs::path& archive, const std::wstring& name = L"Imported")
+    {
+        return ImportArchive(archive, roots, name, Expected(), cancel);
+    }
+};
+
+BOOST_FIXTURE_TEST_CASE(Zip_FullSet_IsImportedInLocalRoot, ImporterFixture)
+{
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, FullSet());
+    const auto r = Import(zip);
+    BOOST_REQUIRE_MESSAGE(r.ok, std::string(r.error.begin(), r.error.end()));
+    BOOST_TEST(r.imported == 15u);
+    BOOST_TEST(r.missing.empty());
+    BOOST_TEST((r.rootUsed == roots[0]));
+    BOOST_TEST(fs::is_regular_file(local.path / L"res" / L"Imported" / L"ID_FILE_OPEN.ico"));
+    BOOST_TEST(NoTempFolders(roots[0]));
+}
+
+BOOST_FIXTURE_TEST_CASE(SevenZip_PartialSet_ReportsMissing, ImporterFixture)
+{
+    const auto z = work.path / L"a.7z";
+    WriteArchive(z, true, {{L"ID_FILE_OPEN.ico", IcoBytes()}, {L"id_view_copy.ICO", IcoBytes()}, {L"readme.txt", {1, 2, 3}}});
+    const auto r = Import(z);
+    BOOST_REQUIRE_MESSAGE(r.ok, std::string(r.error.begin(), r.error.end()));
+    BOOST_TEST(r.imported == 2u);
+    BOOST_TEST(r.missing.size() == 13u);
+    BOOST_TEST(fs::is_regular_file(r.setDir / L"ID_VIEW_COPY.ico")); // canonical name casing
+}
+
+BOOST_FIXTURE_TEST_CASE(TrapPaths_OnlyBaseNamesAreUsed, ImporterFixture)
+{
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, {{L"../../evil.ico", IcoBytes()}, {L"C:\\x\\ID_FILE_OPEN.ico", IcoBytes()}, {L"sub/dir/ID_VIEW_COPY.ico", IcoBytes()}});
+    const auto r = Import(zip);
+    BOOST_REQUIRE_MESSAGE(r.ok, std::string(r.error.begin(), r.error.end()));
+    BOOST_TEST(r.imported == 2u);
+    BOOST_TEST(!fs::exists(local.path / L"evil.ico"));
+    BOOST_TEST(!fs::exists(local.path / L"res" / L"evil.ico"));
+    BOOST_TEST(!fs::exists(work.path.parent_path() / L"evil.ico"));
+}
+
+BOOST_FIXTURE_TEST_CASE(OversizedAndNonIcoEntries_AreIgnored, ImporterFixture)
+{
+    const auto zip = work.path / L"a.zip";
+    std::vector<unsigned char> notIco(40, 9);
+    WriteArchive(zip, false, {{L"ID_FILE_OPEN.ico", IcoBytes(2 * 1024 * 1024)}, {L"ID_VIEW_COPY.ico", notIco}, {L"ID_LOG_CLEAR.ico", IcoBytes()}});
+    const auto r = Import(zip);
+    BOOST_REQUIRE_MESSAGE(r.ok, std::string(r.error.begin(), r.error.end()));
+    BOOST_TEST(r.imported == 1u);
+    BOOST_TEST(fs::is_regular_file(r.setDir / L"ID_LOG_CLEAR.ico"));
+}
+
+BOOST_FIXTURE_TEST_CASE(Duplicates_FirstWins, ImporterFixture)
+{
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, {{L"a/ID_FILE_OPEN.ico", IcoBytes(40, 1)}, {L"b/ID_FILE_OPEN.ico", IcoBytes(60, 2)}});
+    const auto r = Import(zip);
+    BOOST_REQUIRE_MESSAGE(r.ok, std::string(r.error.begin(), r.error.end()));
+    BOOST_TEST(fs::file_size(r.setDir / L"ID_FILE_OPEN.ico") == 40u);
+}
+
+BOOST_FIXTURE_TEST_CASE(NoRecognizedIcon_IsAnErrorAndCreatesNothing, ImporterFixture)
+{
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, {{L"readme.txt", {1, 2, 3}}});
+    const auto r = Import(zip);
+    BOOST_TEST(!r.ok);
+    BOOST_TEST(!fs::exists(roots[0] / L"Imported"));
+    BOOST_TEST(!fs::exists(roots[1] / L"Imported"));
+}
+
+BOOST_FIXTURE_TEST_CASE(EmptyArchive_And_Garbage_AreErrors, ImporterFixture)
+{
+    const auto empty = work.path / L"empty.zip";
+    WriteArchive(empty, false, {});
+    BOOST_TEST(!Import(empty).ok);
+    const auto garbage = work.path / L"garbage.zip";
+    std::ofstream(garbage, std::ios::binary) << "this is not an archive at all, just text";
+    BOOST_TEST(!Import(garbage).ok);
+    BOOST_TEST(!Import(work.path / L"does-not-exist.zip").ok);
+}
+
+BOOST_FIXTURE_TEST_CASE(EncryptedZip_IsAnError, ImporterFixture)
+{
+    const auto zip = work.path / L"enc.zip";
+    WriteArchive(zip, false, FullSet(), true);
+    const auto r = Import(zip);
+    BOOST_TEST(!r.ok);
+    BOOST_TEST((r.error.find(L"ncrypted") != std::wstring::npos));
+    BOOST_TEST(!fs::exists(roots[0] / L"Imported"));
+    BOOST_TEST(NoTempFolders(roots[0]));
+}
+
+BOOST_FIXTURE_TEST_CASE(ManyEntries_EarlyStopAndLimit, ImporterFixture)
+{
+    // the complete set first, then lots of junk: success, the scan stops as soon as everything is found
+    auto head = FullSet();
+    for (int i = 0; i < 1500; ++i)
+        head.push_back({L"junk" + std::to_wstring(i) + L".txt", {1}});
+    const auto zipHead = work.path / L"head.zip";
+    WriteArchive(zipHead, false, head);
+    const auto ok = Import(zipHead, L"Head");
+    BOOST_REQUIRE_MESSAGE(ok.ok, std::string(ok.error.begin(), ok.error.end()));
+    BOOST_TEST(ok.imported == 15u);
+
+    // more than 1000 junk entries before the icons: the icons are never reached, which is not an exception
+    std::vector<ArcEntry> tail;
+    for (int i = 0; i < 1100; ++i)
+        tail.push_back({L"junk" + std::to_wstring(i) + L".txt", {1}});
+    for (auto& e : FullSet())
+        tail.push_back(std::move(e));
+    const auto zipTail = work.path / L"tail.zip";
+    WriteArchive(zipTail, false, tail);
+    const auto none = Import(zipTail, L"Tail");
+    BOOST_TEST(!none.ok);
+    BOOST_TEST(!fs::exists(roots[0] / L"Tail"));
+}
+
+BOOST_FIXTURE_TEST_CASE(NonAsciiEntryNames_DoNotBreakTheImport, ImporterFixture)
+{
+    for (bool sevenZip : {false, true})
+    {
+        auto entries = FullSet();
+        entries.insert(entries.begin(), {L"Ic\u00F4ne \u00E9t\u00E9.ico", IcoBytes()});
+        entries.insert(entries.begin(), {L"\u65E5\u672C\u8A9E/ID_FILE_OPEN.ico", IcoBytes()});
+        const auto arc = work.path / (sevenZip ? L"u.7z" : L"u.zip");
+        WriteArchive(arc, sevenZip, entries);
+        const auto r = Import(arc, sevenZip ? L"U7" : L"UZ");
+        BOOST_REQUIRE_MESSAGE(r.ok, std::string(r.error.begin(), r.error.end()));
+        BOOST_TEST(r.imported == 15u);
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(LocalRootNotCreatable_FallsBackToProfile, ImporterFixture)
+{
+    const auto blocker = local.File(L"blocker"); // a file: nothing can be created below it
+    roots[0] = blocker / L"res";
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, FullSet());
+    const auto r = Import(zip);
+    BOOST_REQUIRE_MESSAGE(r.ok, std::string(r.error.begin(), r.error.end()));
+    BOOST_TEST((r.rootUsed == profile.path));
+    BOOST_TEST(fs::is_directory(profile.path / L"Imported"));
+}
+
+BOOST_FIXTURE_TEST_CASE(InvalidOrTakenName_IsRefused, ImporterFixture)
+{
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, FullSet());
+    BOOST_TEST(!Import(zip, L"NUL").ok);
+    BOOST_TEST(!Import(zip, L"..").ok);
+    profile.Dir(L"Taken");
+    BOOST_TEST(!Import(zip, L"taken").ok);
+}
+
+BOOST_FIXTURE_TEST_CASE(Cancel_StopsBeforeWriting, ImporterFixture)
+{
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, FullSet());
+    cancel = true;
+    const auto r = Import(zip);
+    BOOST_TEST(!r.ok);
+    BOOST_TEST(!fs::exists(roots[0] / L"Imported"));
+}
+
+BOOST_FIXTURE_TEST_CASE(StaleTempFolders_AreRemovedByTheNextImport, ImporterFixture)
+{
+    fs::create_directories(roots[0]);
+    const auto stale = roots[0] / L".import-stale";
+    const auto fresh = roots[0] / L".import-fresh";
+    fs::create_directories(stale);
+    fs::create_directories(fresh);
+    fs::last_write_time(stale, fs::file_time_type::clock::now() - std::chrono::hours(48));
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, FullSet());
+    BOOST_REQUIRE(Import(zip).ok);
+    BOOST_TEST(!fs::exists(stale));
+    BOOST_TEST(fs::exists(fresh));
+}
+
+BOOST_AUTO_TEST_SUITE_END() // IconSetImporterTest
+
 } // namespace debugviewpp
 } // namespace fusion

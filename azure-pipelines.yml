@@ -17,6 +17,9 @@ variables:
 
 steps:
 - checkout: self
+
+# libarchive comes from vcpkg (vcpkg.json). CMakeLists.txt picks the vcpkg toolchain from VCPKG_INSTALLATION_ROOT,
+# which the windows-2022 image provides (C:\vcpkg).
   
 - task: CMake@1
   inputs:

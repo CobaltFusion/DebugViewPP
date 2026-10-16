@@ -8,6 +8,7 @@
 - Le choix s'applique immédiatement, sans redémarrage, et est mémorisé. Une icône absente d'un jeu est remplacée par l'icône d'origine du même bouton ; **Default (built-in)** restaure les icônes d'origine.
 - Si un même nom de jeu existe dans les deux emplacements, celui qui se trouve à côté de l'exécutable est utilisé.
 - Les trois choix de thème de couleurs (**Auto**, **Always Dark**, **Always Light**) sont regroupés dans le sous-menu **View > Themes > Color Theme**.
+- L'item **View > Themes > Icon Set > Add from archive...** importe un jeu d'icônes depuis une archive ZIP ou 7z : seuls les fichiers ID_*.ico reconnus sont extraits (chemins internes ignorés), sous un nom de jeu que vous pouvez choisir. Le jeu est installé à côté de l'exécutable si le dossier est inscriptible, sinon dans %LOCALAPPDATA%\DebugView++\res\, puis appliqué immédiatement. L'import s'exécute en arrière-plan et ne bloque ni l'interface ni la fermeture de la fenêtre.
 - **Correctif** : la liste d'images de la barre d'outils n'était jamais libérée à la fermeture.
 ## v1.23.1.0 — 2026-10-09
 

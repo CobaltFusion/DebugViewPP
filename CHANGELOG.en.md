@@ -8,6 +8,7 @@
 - The choice applies immediately, without a restart, and is remembered. An icon missing from a set falls back to the built-in icon of the same button; **Default (built-in)** restores the original icons.
 - If the same set name exists in both locations, the one next to the executable is used.
 - The three color theme choices (**Auto**, **Always Dark**, **Always Light**) are now grouped under the **View > Themes > Color Theme** submenu.
+- **View > Themes > Icon Set > Add from archive...** imports an icon set from a ZIP or 7z archive: only recognized ID_*.ico files are extracted (inner paths are ignored), under a set name you can choose. The set is installed next to the executable when that folder is writable, otherwise in `%LOCALAPPDATA%\DebugView++\res\`, then applied immediately. The import runs in the background and blocks neither the interface nor closing the window.
 - **Fix**: the toolbar's image list was never released on exit.
 ## v1.23.1.0 — 2026-10-09
 
