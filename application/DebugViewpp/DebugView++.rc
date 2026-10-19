@@ -96,6 +96,7 @@ BEGIN
     POPUP "&File"
     BEGIN
         MENUITEM "New &View\tCtrl+N",           ID_FILE_NEWVIEW
+        MENUITEM "&Copy View",                  ID_VIEW_DUPLICATE
         MENUITEM "&Open...\tCtrl+O",            ID_FILE_OPEN
         MENUITEM "&Run...",                     ID_FILE_RUN
         MENUITEM SEPARATOR
@@ -154,6 +155,8 @@ BEGIN
             END
         END
         MENUITEM "Filters...\tF5",              ID_VIEW_FILTER
+        MENUITEM "Undo Filter Change\tCtrl+Z",   ID_VIEW_FILTER_UNDO
+        MENUITEM "Redo Filter Change\tCtrl+Y",   ID_VIEW_FILTER_REDO
     END
     POPUP "Options"
     BEGIN
@@ -475,7 +478,7 @@ BEGIN
     LTEXT           "Type:",IDC_STATIC,33,28,20,8
     COMBOBOX        IDC_TYPE,57,27,132,19,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Address:",IDC_STATIC,23,48,30,8
-    CONTROL         "",IDC_IPADDRESS,"SysIPAddress32",WS_TABSTOP,58,45,100,15
+    EDITTEXT        IDC_IPADDRESS,58,45,100,14,ES_AUTOHSCROLL
     LTEXT           "Port:",IDC_STATIC,170,48,17,8
     EDITTEXT        IDC_PORT,191,46,37,14,ES_AUTOHSCROLL | ES_NUMBER
     PUSHBUTTON      "OK",IDOK,189,70,50,14
@@ -657,6 +660,7 @@ END
 STRINGTABLE
 BEGIN
     ID_FILE_NEWVIEW         "New View\nNew View"
+    ID_VIEW_DUPLICATE       "Create a new view that starts with the filters of this view\nCopy View"
     ID_FILE_RUN             "Run program\nRun"
     ID_FILE_SAVE_LOG        "Save log contents\nSave Log"
     ID_FILE_SAVE_VIEW       "Save view contents\nSave View"
@@ -729,6 +733,8 @@ BEGIN
     ID_OPTIONS_FONT         "Select font\nFont"
     ID_OPTIONS_HIDE         "Hide DebugView++ when it is minimized\nHide When Minimized"
     ID_OPTIONS_ALWAYSONTOP  "Keep DebugView++ window on top\nAlways On Top"
+    ID_VIEW_FILTER_UNDO     "Undo the last change of the filters of this view\nUndo Filter Change"
+    ID_VIEW_FILTER_REDO     "Redo the change of the filters that was undone\nRedo Filter Change"
 END
 
 STRINGTABLE

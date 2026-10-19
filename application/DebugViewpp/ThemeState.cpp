@@ -37,6 +37,13 @@ ThemeOverride ParseThemeOverride(std::uint32_t rawValue) noexcept
     }
 }
 
+ThemeOverride ResolveStoredThemeOverride(std::optional<std::uint32_t> stored, std::optional<std::uint32_t> legacyDarkTheme) noexcept
+{
+    if (stored)
+        return ParseThemeOverride(*stored);
+    return legacyDarkTheme.value_or(0) != 0 ? ThemeOverride::ForceDark : ThemeOverride::Auto;
+}
+
 ThemeRefreshDecision ResolveThemeRefresh(ThemeOverride pref, ThemeKind currentKind,
     const ThemeEnvironment& env, ThemeRefreshReason reasons) noexcept
 {

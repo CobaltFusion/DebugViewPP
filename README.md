@@ -1,6 +1,52 @@
 [![Discord Invite](https://img.shields.io/badge/Discord%20Live%20Coding%20Chat-invite-blue)](https://discord.gg/V6HRYgBFUX)
 ![Mastodon Follow](https://img.shields.io/mastodon/follow/109524813797978857?domain=https%3A%2F%2Ftoot.community&style=social)
-![Github Follow](https://img.shields.io/github/followers/janwilmans)
+[![Github Follow](https://img.shields.io/github/followers/janwilmans?style=social)](https://github.com/janwilmans)
+
+## Debugview++ v1.31 (unreleased)
+
+- the regular expressions of the filters are PCRE2 instead of std::regex: lookbehind works, `(?<=id=)\d+` highlights only the number after `id=` (fixes #411), and so do lookahead, named groups and possessive quantifiers. Filtering is about 3 times faster (150000 lines in 60 ms instead of 200 ms). A pattern that backtracks without end no longer freezes the window, it counts as 'no match'. Patterns are written as before, except for the rare differences between the two syntaxes (an invalid pattern is reported when you press OK in the filter dialog, with the position of the problem), see the [PCRE2 syntax](https://www.pcre.org/current/doc/html/pcre2syntax.html). Highlighting of token filters is case insensitive like the filter itself.
+- fixed: after 'Reset View to this line' the offset time (the Time column when it does not show the clock time) is relative to that line, it starts at 0.000000 again (fixes #282)
+
+## Debugview++ v1.30
+
+- boost is no longer used: the build does not download it any more, the unit tests use GoogleTest (fetched by CMake when it configures)
+- the configuration (.dbconf) and the filter files are saved as JSON. Files of older versions (XML) are still read: they are converted when loaded and the old file is kept as `.archived`
+- fixed: the window froze while a large amount of debug output was received (2 million lines took 30 seconds), it responds immediately now
+- fixed: 'DebugViewConsole -u' crashed, it sends a default test message now
+- releases are made with utils/release.py (clean build, git tag, zip and GitHub release), see the top of the script
+
+## Debugview++ v1.22
+
+- the whole message is shown in a tooltip when hovering the message column (fixes #372)
+- dropping an empty file on the window no longer fails, it is tailed until content appears.
+- Copy View is faster for a large log: when the filters are not changed in the dialog, the lines of the view are copied instead of filtering the whole log buffer again (fixes #284)
+- changes of the filters of a view can be undone with Ctrl+Z and redone with Ctrl+Y (or Ctrl+Shift+Z) while the log has the focus, also in the View menu: adding a filter with Ctrl+E, Ctrl+I, Ctrl+H, Ctrl+K, excluding lines, adding process filters and the filter dialog (fixes #278)
+- documentation: [Views, filters and the log buffer](doc/views.md) explains what a view is, how filters apply to views (not to the memory buffer), and how reset view, reset to line and clear view work (fixes #316)
+- new: dark theme (Options, Dark Theme) for the log: dark background, text, selection and match colors, dark header and scrollbars and a dark title bar. It is remembered between runs. The menu, toolbar and status bar are drawn by Windows and keep their colors (fixes #368)
+- DebugView++ is per-monitor DPI aware: on a monitor with scaling (125%, 150%, ...) it is no longer stretched (blurry) by Windows, the font and columns are scaled and are scaled again when the window is moved to another monitor (fixes #321). The toolbar icons are not scaled yet.
+- the history size (Log, History...) works: the oldest messages are removed when there are more, in blocks of 400, and the setting is remembered between runs (fixes #409)
+- pressing Enter in the log view sends an Enter to the stdin of the processes that DebugView++ is running (for batch files with 'pause', or programs that wait for Enter), (fixes #293)
+- the width and order of the columns, as changed by the user, are saved in the dbconf (and in the settings) and are kept when columns are shown or hidden (fixes #346)
+- DebugViewConsole (and DebugView++) can run as a windows service: in session 0 the global DBWIN_BUFFER is the same as the local one, so no second reader is created (fixes #349)
+- the status bar shows 'Searching', 'Found' or 'Not found' for the text being searched, as soon as the search starts and ends (fixes #366)
+- the commandline of a process is logged with its 'has terminated' message (fixes #401), this needs Windows 8.1 or later.
+
+## Debugview++ v1.21
+
+- new commandline argument /delay:<milliseconds> to deliberately slow down every process that calls OutputDebugString (fixes #400)
+- new: UTF-8 messages are decoded properly (falling back to the ANSI code page for invalid UTF-8) and a leading UTF-8 BOM is stripped, contributed by Shan Zhou (#425)
+- fixed #415: lines longer than ~2340 characters were invisible (GDI cannot draw text wider than 32767 pixels), selecting text in such lines works too.
+- fixed #301: loading a DebugView++ logfile no longer replaces the process names with the filename.
+- kernel messages: the driver is now loaded with NtLoadDriver and is placed in System32\drivers (it was System32\driver), a different driver file is replaced, and failures give a clear error message, thanks to x64bugreport (#413).
+- kernel messages: fixed lost messages caused by the 1Hz poll rate and stale capture state on start/stop, contributed by Jiahe Wang.
+- fixed wildcard filters: '?' matches exactly one character instead of also matching nothing.
+- fixed a crash when a tailed file disappears or is rotated.
+- fixed lines from tailed Sysinternals and DebugView++ logfiles occasionally being parsed as plain text (a race when the file reader started).
+- fixed an out-of-bounds read when receiving a short message from a Dbgview agent.
+- fixed a data race between adding/removing log sources and processing messages, and a process handle leak for messages of removed sources.
+- fixed timestamps going back a day after midnight in Sysinternals logfiles saved in a US region format, which also failed for logs spanning more than a month.
+- more reliable tests (tailing tests no longer depend on fixed sleeps), contributed by Shan Zhou; stricter Str()/WStr() conversions that no longer print a pointer instead of text.
+- build: all compiler and linker warnings are errors now, third party headers are included as SYSTEM, vscode settings and recommended extensions were added, and CI was updated.
 
 ## Debugview++ v1.20.0.0 (released 23 April 2026)
 
@@ -152,7 +198,7 @@ Screenshot demonstrating bookmarks and highlighting features.
 - regex (highlight filter): `Unittest` lines with the word 'Unittest' have a lightgreen background
 - a doubleclick on 'bytes' causes all instances of 'bytes' to highlight in yellow
 
-See http://www.cplusplus.com/reference/regex/ECMAScript/ for all options for supported regular expressions
+See https://www.pcre.org/current/doc/html/pcre2syntax.html for all options for supported regular expressions (PCRE2: lookbehind, lookahead, named groups, ...)
 
 **Android ADB example**:
 
@@ -190,6 +236,7 @@ Example:
 ![FilterDialog Screenshot](art/filterdialog.png "FilterDialog Screenshot")
 
 Filters can be defined per view, for example choose File -> New View, and the filter dialog will popup.
+Filters decide what a view shows, they do not change what is stored, see [Views, filters and the log buffer](doc/views.md).
 Pressing OK will open a new view without any filters.
 
 Different types of filters:
@@ -216,11 +263,13 @@ Include, exclude, once and highlight filters are the most intuitive filters to u
 
 ## Other features:
 
-**views**:
+**views**: every tab is a view on one shared log buffer, filters apply to the view and never remove a message from the buffer.
+See [Views, filters and the log buffer](doc/views.md) for how this works and for examples.
 
 - reset view; make the first line in the logbuffer the first line in the view
 - reset view to this line; make the current like the first line in the view
 - clear view; make next incoming message the first line in the view
+- clear log (Log menu); remove all messages from the log buffer, in all views
 
 **link views**: the selected line in the current view is located re-selected when you switch to another view. This is done on a best-effort bases, so if the exact line is not found, the nearest line is selected. In that case switching views will cause the currently selected line to change.
 
@@ -255,8 +304,16 @@ This project has a special configuration:
 - 64bit debug/release configurations are targeted to v141, SDK v8.1 (runs on windows 7 and up)
 - only the release configurations also build the Wix installer
 
-The projects are configured to use Nuget to get there dependencies (boost and WTL)
+The projects are configured to use Nuget to get there dependencies (WTL and Snappy). The unit tests use [GoogleTest](https://github.com/google/googletest),
+CMake downloads it when it configures the project (a release tag, pinned in CMakeLists.txt), so the first configure needs internet access.
+[nlohmann/json](https://github.com/nlohmann/json), [pugixml](https://pugixml.org) and [PCRE2](https://github.com/PCRE2Project/pcre2) are included in application/Libraries.
 However, to build the installer you have to install [Wix Toolset manually](http://wixtoolset.org/)
+
+## Running the tests
+
+`ctest -C Release --output-on-failure` in the build directory runs the two test programs. A single test can be run with
+`bin\DebugviewppTest.exe --gtest_filter=*LogSourceLoopback*`, `--gtest_list_tests` lists them. The tests that read the debug output
+(DBWIN_BUFFER) share a buffer with the whole machine, so they can fail when another program is writing debug output at the same moment.
 
 ## cloning the GIT repository:
 
@@ -265,7 +322,7 @@ git clone --recurse-submodules https://github.com/CobaltFusion/DebugViewPP.git
 ```
 
 (don't forget to include --recurse-submodules, otherwise you will get an error message saying docopt.h is missing.)
-You press 'build' and visual studio will download boost and WTL the first time only and then build the project. It is as simple as that... if it is not, contact me (jan), so I can fix any remaining issues.
+You press 'build' and visual studio will download WTL the first time only and then build the project. It is as simple as that... if it is not, contact me (jan), so I can fix any remaining issues.
 
 Since we use ATL and support Windows XP still some extra installation options are required, verify that the following option are installed:
 
@@ -277,7 +334,6 @@ Since we use ATL and support Windows XP still some extra installation options ar
 # VS2019
 
 There are [known issues](https://twitter.com/janwilmans/status/1369956897726599176?s=20) with compilation using Visual Studio 2019 16.10.x (preview at March 11, 2021).
-Know good combinations are Boost 1.69 + Visual studio 2019 16.9.1. (I have seen problems with Asio in Boost 1.72 + Visual studio 2019 16.9.1 and Boost 1.72 + Visual studio 2019 16.10.x)
 
 -= Cobalt Fusion =-
 

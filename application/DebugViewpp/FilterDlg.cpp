@@ -14,7 +14,7 @@
 #include "DebugViewppLib/LogFilter.h"
 #include "resource.h"
 
-#include <boost/algorithm/string.hpp>
+#include "CobaltFusion/StringUtil.h"
 
 #include <utility>
 #include <atlstr.h>
@@ -195,20 +195,9 @@ void CFilterDlg::SelectTab(int tab)
     m_processPage.ShowWindow(tab == 1 ? SW_SHOW : SW_HIDE);
 }
 
-std::wstring GetFileNameExt(const std::wstring& fileName)
-{
-    auto it = fileName.find_last_of('.');
-    if (it == std::wstring::npos)
-    {
-        return std::wstring();
-    }
-    return fileName.substr(it + 1);
-}
-
 void CFilterDlg::OnSave(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    CFileDialog dlg(0, L".xml", m_name.c_str(), OFN_OVERWRITEPROMPT | OFN_HIDEREADONLY,
-        L"XML Files (*.xml)\0*.xml\0"
+    CFileDialog dlg(0, L".json", m_name.c_str(), OFN_OVERWRITEPROMPT | OFN_HIDEREADONLY,
         L"JSON Files (*.json)\0*.json\0"
         L"All Files\0*.*\0"
         L"\0",
@@ -225,24 +214,22 @@ void CFilterDlg::OnSave(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
     filter.messageFilters = m_messagePage.GetFilters();
     filter.processFilters = m_processPage.GetFilters();
 
-    auto ext = GetFileNameExt(dlg.m_szFileName);
-    auto fileName = Str(dlg.m_szFileName).str();
-    if (boost::iequals(ext, L"json"))
+    try
     {
-        SaveJson(fileName, Str(name), filter);
+        SaveFilterFile(std::filesystem::path(dlg.m_szFileName), Str(name), filter);
     }
-    else
-    { /* if (boost::iequals(ext, L"xml")) */
-        SaveXml(fileName, Str(name), filter);
+    catch (const std::exception& ex)
+    {
+        MessageBox(WStr(ex.what()), L"Save DebugView Filter", MB_ICONERROR | MB_OK);
     }
 }
 
 void CFilterDlg::OnLoad(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
     std::wstring path;
-    CFileDialog dlg(1, L".xml", m_name.c_str(), OFN_FILEMUSTEXIST | OFN_HIDEREADONLY,
-        L"XML Files (*.xml)\0*.xml\0"
+    CFileDialog dlg(1, L".json", m_name.c_str(), OFN_FILEMUSTEXIST | OFN_HIDEREADONLY,
         L"JSON Files (*.json)\0*.json\0"
+        L"XML Files of older versions (*.xml)\0*.xml\0"
         L"All Files\0*.*\0"
         L"\0",
         nullptr);
@@ -262,16 +249,20 @@ void CFilterDlg::OnLoad(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
         return;
     }
 
-    auto ext = GetFileNameExt(dlg.m_szFileName);
-    auto fileName = Str(dlg.m_szFileName).str();
     FilterData data;
-    if (boost::iequals(ext, L"json"))
+    try
     {
-        data = LoadJson(fileName);
+        std::string message;
+        data = LoadFilterFile(std::filesystem::path(dlg.m_szFileName), message);
+        if (!message.empty())
+        {
+            MessageBox(WStr(message), L"Load DebugView Filter", MB_ICONINFORMATION | MB_OK);
+        }
     }
-    else
-    { /* if (boost::iequals(ext, L"xml")) */
-        data = LoadXml(fileName);
+    catch (const std::exception& ex)
+    {
+        MessageBox(WStr(ex.what()), L"Load DebugView Filter", MB_ICONERROR | MB_OK);
+        return;
     }
 
     SetDlgItemTextA(*this, IDC_NAME, data.name.c_str());
@@ -301,27 +292,6 @@ void CFilterDlg::OnCancel(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*/)
     EndDialog(nID);
 }
 
-std::wstring GetRegexErrorDescription(std::regex_constants::error_type err)
-{
-    switch (err)
-    {
-    case std::regex_constants::error_badbrace: return L"Invalid count in { } expression";
-    case std::regex_constants::error_badrepeat: return L"A repeat expression (one of '*', '?', '+', '{') was not preceded by an expression";
-    case std::regex_constants::error_brace: return L"Unmatched '{' or '}'";
-    case std::regex_constants::error_brack: return L"Unmatched '[' or ']'";
-    case std::regex_constants::error_collate: return L"Invalid collating element name";
-    case std::regex_constants::error_complexity: return L"Too complex";
-    case std::regex_constants::error_ctype: return L"Invalid character class name";
-    case std::regex_constants::error_escape: return L"Invalid escape sequence";
-    case std::regex_constants::error_paren: return L"Unmatched '(' or ')'";
-    case std::regex_constants::error_range: return L"Invalid character range specifier";
-    case std::regex_constants::error_space: return L"Not enough resources available";
-    case std::regex_constants::error_stack: return L"Not enough memory available";
-    case std::regex_constants::error_backref: return L"Invalid back reference";
-    default: return L"";
-    }
-}
-
 void CFilterDlg::OnOk(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*/)
 {
     m_name = Win32::GetDlgItemText(*this, IDC_NAME);
@@ -333,10 +303,10 @@ void CFilterDlg::OnOk(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*/)
         pPage = &m_processPage;
         m_filter.processFilters = m_processPage.GetFilters();
     }
-    catch (std::regex_error& ex)
+    catch (RegexError& ex)
     {
         SelectTab(static_cast<int>(pPage == &m_processPage));
-        MessageBox(WStr(L"Regular expression syntax error: " + GetRegexErrorDescription(ex.code())), win32::LoadWString(IDR_APPNAME).c_str(), MB_ICONERROR | MB_OK);
+        MessageBox(WStr(L"Regular expression syntax error: " + WStr(std::string(ex.what())).str()), win32::LoadWString(IDR_APPNAME).c_str(), MB_ICONERROR | MB_OK);
         pPage->ShowError();
         return;
     }

@@ -3,6 +3,7 @@
 // (See accompanying file LICENSE_1_0.txt or copy at
 // http://www.boost.org/LICENSE_1_0.txt)
 
+#include <algorithm>
 #include "DebugViewppLib/DBWinBuffer.h"
 #include "DebugViewppLib/DBWinReader.h"
 #include "DebugViewppLib/ProcessInfo.h"
@@ -31,14 +32,25 @@ Win32::Handle CreateDBWinBufferMapping(bool global)
     return hMap;
 }
 
-DBWinReader::DBWinReader(Timer& timer, ILineBuffer& linebuffer, bool global) :
+namespace {
+
+// context is the DBWIN_BUFFER_READY event
+VOID CALLBACK SignalBufferReady(PTP_CALLBACK_INSTANCE /*instance*/, PVOID context, PTP_TIMER /*timer*/)
+{
+    ::SetEvent(static_cast<HANDLE>(context));
+}
+
+} // namespace
+
+DBWinReader::DBWinReader(Timer& timer, ILineBuffer& linebuffer, bool global, ProcessCommandLines* pCommandLines) :
     LogSource(timer, SourceType::System, linebuffer),
     m_hBuffer(CreateDBWinBufferMapping(global)),
 
     m_dbWinBufferReady(Win32::CreateEvent(nullptr, false, true, GetDBWinName(global, L"DBWIN_BUFFER_READY").c_str())),
     m_dbWinDataReady(Win32::CreateEvent(nullptr, false, false, GetDBWinName(global, L"DBWIN_DATA_READY").c_str())),
     m_mappedViewOfFile(m_hBuffer.get(), PAGE_READONLY, 0, 0, sizeof(DbWinBuffer)),
-    m_dbWinBuffer(static_cast<const DbWinBuffer*>(m_mappedViewOfFile.Ptr()))
+    m_dbWinBuffer(static_cast<const DbWinBuffer*>(m_mappedViewOfFile.Ptr())),
+    m_pCommandLines(pCommandLines)
 {
     SetDescription(global ? L"Global Win32 Messages" : L"Win32 Messages");
 
@@ -47,7 +59,34 @@ DBWinReader::DBWinReader(Timer& timer, ILineBuffer& linebuffer, bool global) :
     Win32::AdjustObjectDACL(m_dbWinBufferReady.get());
     Win32::AdjustObjectDACL(m_dbWinDataReady.get());
 
+    m_delayTimer = ::CreateThreadpoolTimer(&SignalBufferReady, m_dbWinBufferReady.get(), nullptr);
+    if (m_delayTimer == nullptr)
+    {
+        Win32::ThrowLastError("CreateThreadpoolTimer");
+    }
+
     Win32::SetEvent(m_dbWinBufferReady);
+}
+
+DBWinReader::~DBWinReader()
+{
+    // cancel a pending delay and wait for a running callback, the callback uses the m_dbWinBufferReady event.
+    ::SetThreadpoolTimer(m_delayTimer, nullptr, 0, 0);
+    ::WaitForThreadpoolTimerCallbacks(m_delayTimer, TRUE);
+    ::CloseThreadpoolTimer(m_delayTimer);
+
+    // do not leave a sender waiting for a buffer that is never going to be read
+    ::SetEvent(m_dbWinBufferReady.get());
+}
+
+void DBWinReader::SetDelay(std::chrono::milliseconds delay)
+{
+    m_delayMs = std::max<long long>(delay.count(), 0);
+}
+
+std::chrono::milliseconds DBWinReader::GetDelay() const
+{
+    return std::chrono::milliseconds(m_delayMs.load());
 }
 
 HANDLE DBWinReader::GetHandle() const
@@ -81,6 +120,10 @@ void DBWinReader::Notify()
         // - check the m_dbWinDataReady is already set again after Add()
         if (handle != nullptr)
         {
+            if (m_pCommandLines != nullptr && !m_pCommandLines->Has(m_dbWinBuffer->processId))
+            {
+                m_pCommandLines->Set(m_dbWinBuffer->processId, ProcessInfo::GetProcessCommandLine(handle));
+            }
             Add(handle, m_dbWinBuffer->data);
         }
         else
@@ -89,7 +132,22 @@ void DBWinReader::Notify()
         }
 #endif
     }
-    ::SetEvent(m_dbWinBufferReady.get());
+
+    // signalling the buffer is ready lets the sender continue, so delaying it delays the sender.
+    // (only one message is in flight at a time, the sender can not write again until the event is set, so one timer is enough)
+    const auto delayMs = m_delayMs.load();
+    if (delayMs <= 0)
+    {
+        ::SetEvent(m_dbWinBufferReady.get());
+        return;
+    }
+
+    LARGE_INTEGER relativeDueTime; // negative means relative, in 100ns units
+    relativeDueTime.QuadPart = -delayMs * 10'000;
+    FILETIME dueTime;
+    dueTime.dwLowDateTime = relativeDueTime.LowPart;
+    dueTime.dwHighDateTime = static_cast<DWORD>(relativeDueTime.HighPart);
+    ::SetThreadpoolTimer(m_delayTimer, &dueTime, 0, 0);
 }
 
 } // namespace debugviewpp

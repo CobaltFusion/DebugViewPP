@@ -8,6 +8,7 @@
 #include "atleverything.h"
 #include "Win32/Window.h"
 #include "Win32/Win32Lib.h"
+#include "CobaltFusion/UndoRedoStack.h"
 #include "CobaltFusion/AtlWinExt.h"
 #include "CobaltFusion/stringbuilder.h"
 #include "DebugViewppLib/LogFile.h"
@@ -17,7 +18,7 @@
 #include "QuickFilterState.h"
 #include "ThemeManager.h"
 
-#include <boost/property_tree/ptree_fwd.hpp>
+#include "DebugViewppLib/SessionConfig.h"
 
 #include <vector>
 #include <deque>
@@ -93,7 +94,7 @@ struct ColumnInfo
     LVCOLUMN column;
 };
 
-boost::property_tree::ptree MakePTree(const std::vector<ColumnInfo>& columns);
+std::vector<ColumnConfig> MakeColumnConfigs(const std::vector<ColumnInfo>& columns);
 
 class CMyHeaderCtrl : public CWindowImpl<CMyHeaderCtrl, CHeaderCtrl>
 {
@@ -264,12 +265,22 @@ public:
     std::wstring GetName() const;
     void SetName(const std::wstring& name);
     void SetFont(HFONT hFont);
+
+    // Makes this view show the same lines as the other view, without filtering the log buffer again, for a view that is a copy of the
+    // other (#284). Only for a view that has the same filters (and uses the same log file), call it before the window is created.
+    void CopyLinesFrom(const CLogView& source);
+    // Undo and redo the changes of the filters of this view (adding filters with Ctrl+E, Ctrl+I, ..., and the filter dialog)
+    void UndoFilterChange();
+    void RedoFilterChange();
+    // the window is on a monitor with another scaling, the columns have the same size relative to the font
+    void OnDpiChanged(UINT oldDpi, UINT newDpi);
     bool GetAutoScroll() const;
     void SetAutoScroll(bool enable);
     bool GetAutoScrollStop() const;
     void SetAutoScrollStop(bool enable);
-    const std::vector<ColumnInfo>& GetColumns() const;
-    void ReadColumns(const boost::property_tree::ptree& pt);
+    // the width and order of the columns as they are now (the user can change them in the header)
+    const std::vector<ColumnInfo>& GetColumns();
+    void ReadColumns(const std::vector<ColumnConfig>& columns);
     void Clear();
     int GetFocusLine() const;
     void SetFocusLine(int line);
@@ -337,6 +348,8 @@ private:
     void OnTimer(UINT_PTR nIDEvent);
     BOOL OnSetCursor(CWindow wnd, UINT nHitTest, UINT message);
     LRESULT OnGetDispInfo(NMHDR* pnmh);
+    LRESULT OnToolTipGetDispInfo(NMHDR* pnmh);
+    int GetMessageItemAt(CPoint point);
     LRESULT OnClick(NMHDR* pnmh);
     LRESULT OnDblClick(NMHDR* pnmh);
     LRESULT OnItemChanged(NMHDR* pnmh);
@@ -384,6 +397,7 @@ private:
     std::vector<std::string> GetSelectedMessages() const;
     std::wstring GetSelectedLines() const;
     void UpdateColumns();
+    void SyncColumns();
     int ColumnToSubItem(Column::type column) const;
     Column::type SubItemToColumn(int iSubItem) const;
     int GetTextIndex(int iItem, int xPos) const;
@@ -407,7 +421,14 @@ private:
     template <typename Predicate>
     int FindLine(Predicate pred, int direction) const;
 
+    enum class FindResult
+    {
+        NotFound,
+        Found,
+        AlreadyThere // the only match is the focused line
+    };
     bool Find(std::wstring_view text, int direction);
+    FindResult DoFind(std::wstring_view text, int direction);
     bool FindProcess(int direction);
     void ApplyFilters();
     bool IsClearMessage(const Message& msg) const;
@@ -426,6 +447,7 @@ private:
     CMyHeaderCtrl m_hdr;
     std::vector<ColumnInfo> m_columns;
     int m_firstLine;
+    double m_timeOrigin; // the offset time (not the clock time) is shown relative to this, the time of the line the view was reset to
     std::deque<LogLine> m_logLines;
     bool m_clockTime;
     bool m_processColors;
@@ -442,12 +464,19 @@ private:
     CPoint m_dragEnd;
     bool m_dragging;
     int m_scrollX;
+    CToolTipCtrl m_toolTip;
+    std::wstring m_toolTipText; // the text the tooltip points to
+    int m_toolTipItem = -1;
+    bool m_linesCopied = false; // the lines are copied from another view, they do not have to be filtered when the window is created
+    UndoRedoStack<LogFilter> m_filterHistory;
+    void RememberFilters(); // call before the filters are changed
+    void OnViewFilterUndo(UINT uNotifyCode, int nID, CWindow wndCtl);
+    void OnViewFilterRedo(UINT uNotifyCode, int nID, CWindow wndCtl);
     std::wstring m_dispInfoText;
     Win32::ComObjectPtr<DropTargetSupport> m_pDropTargetSupport;
 
     QuickFilterState m_quickFilterState;
     std::vector<Filter> m_quickFilters;   // cached; rebuilt by RebuildQuickFilters()
-    std::wregex m_quickWideRegex;         // cached wide regex for Token rendering
 };
 
 } // namespace debugviewpp

@@ -20,14 +20,16 @@
 #include "DarkModeCompatibility.h"
 //#include "VersionHelpers.h"  // IsWindows10OrGreater ??
 
-#include <boost/algorithm/string.hpp>
-#include <boost/property_tree/ptree.hpp>
+#include <uxtheme.h>
+#pragma comment(lib, "uxtheme.lib") // SetWindowTheme
+#include "CobaltFusion/StringUtil.h"
 
 #include <iomanip>
+#include <limits>
 #include <array>
-#include <regex>
 #include <unordered_set>
 #include <algorithm>
+#include <numeric>
 #include <utility>
 
 namespace fusion {
@@ -45,10 +47,51 @@ unsigned GetTextAlign(const HDITEM& item)
     return HDF_LEFT;
 }
 
+// Returns the number of characters, starting at 'first', that fit entirely within maxExtent pixels and sets
+// usedWidth to their width. The text is measured in chunks because GDI text functions fail when the extent of
+// a single string exceeds 32767 device units.
+size_t CountFittingChars(HDC hdc, const std::wstring& text, size_t first, int maxExtent, int& usedWidth)
+{
+    constexpr size_t chunkSize = 512;
+    usedWidth = 0;
+    size_t count = 0;
+    while (first + count < text.size() && usedWidth < maxExtent)
+    {
+        const wchar_t* chunk = text.c_str() + first + count;
+        const int chunkLength = static_cast<int>(std::min(chunkSize, text.size() - first - count));
+        int fit = 0;
+        SIZE size = {};
+        if (GetTextExtentExPointW(hdc, chunk, chunkLength, maxExtent - usedWidth, &fit, nullptr, &size) == 0)
+        {
+            break;
+        }
+        if (fit < chunkLength)
+        {
+            SIZE fitSize = {};
+            if (fit > 0 && GetTextExtentPoint32W(hdc, chunk, fit, &fitSize) != 0)
+            {
+                usedWidth += fitSize.cx;
+            }
+            count += fit;
+            break;
+        }
+        usedWidth += size.cx;
+        count += chunkLength;
+    }
+    return count;
+}
+
 SIZE GetTextSize(CDCHandle dc, const std::wstring& text, int length)
 {
-    SIZE size = {};
-    dc.GetTextExtent(text.c_str(), length, &size);
+    constexpr int chunkSize = 512;
+    SIZE size = {0};
+    for (int pos = 0; pos < length; pos += chunkSize)
+    {
+        SIZE chunk = {0};
+        dc.GetTextExtent(text.c_str() + pos, std::min(chunkSize, length - pos), &chunk);
+        size.cx += chunk.cx;
+        size.cy = std::max(size.cy, chunk.cy);
+    }
     return size;
 }
 
@@ -71,14 +114,14 @@ int GetTextOffset(HDC hdc, const std::string& s, int xPos)
 
 int GetTextOffset(HDC hdc, const std::wstring& s, int xPos)
 {
-    auto exp = TabsToSpaces(s);
-    int nFit = 0;
-    SIZE size = {};
-    if (xPos <= 0 || (GetTextExtentExPointW(hdc, exp.c_str(), static_cast<int>(exp.size()), xPos, &nFit, nullptr, &size) == 0))
+    if (xPos <= 0)
     {
         return 0;
     }
-    return SkipTabOffset(s, nFit);
+    auto exp = TabsToSpaces(s);
+    int width = 0;
+    const auto nFit = CountFittingChars(hdc, exp, 0, xPos, width);
+    return SkipTabOffset(s, static_cast<int>(nFit));
 }
 
 void AddEllipsis(HDC hdc, std::wstring& text, int width)
@@ -143,6 +186,7 @@ BEGIN_MSG_MAP2(CLogView)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(NM_DBLCLK, OnDblClick)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(LVN_ITEMCHANGED, OnItemChanged)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(LVN_GETDISPINFO, OnGetDispInfo)
+    NOTIFY_CODE_HANDLER_EX(TTN_GETDISPINFO, OnToolTipGetDispInfo)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(LVN_INCREMENTALSEARCH, OnIncrementalSearch)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(LVN_ODCACHEHINT, OnOdCacheHint)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(LVN_BEGINDRAG, OnBeginDrag)
@@ -170,6 +214,8 @@ BEGIN_MSG_MAP2(CLogView)
     COMMAND_ID_HANDLER_EX(ID_VIEW_PROCESS_TRACK, OnViewProcessTrack)
     COMMAND_ID_HANDLER_EX(ID_VIEW_PROCESS_ONCE, OnViewProcessOnce)
     COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_HIGHLIGHT, OnViewFilterHighlight)
+    COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_UNDO, OnViewFilterUndo)
+    COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_REDO, OnViewFilterRedo)
     COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_INCLUDE, OnViewFilterInclude)
     COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_EXCLUDE, OnViewFilterExclude)
     COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_TOKEN, OnViewFilterToken)
@@ -207,6 +253,26 @@ void CLogView::OnKeyDown(UINT nChar, UINT /*nRepCnt*/, UINT /*nFlags*/)
             Copy();
         }
     }
+    else if (nChar == 'Z' && ctrl)
+    {
+        // not an accelerator of the main window: that would also take Ctrl+Z from the Find box
+        if (shift)
+        {
+            RedoFilterChange();
+        }
+        else
+        {
+            UndoFilterChange();
+        }
+    }
+    else if (nChar == 'Y' && ctrl)
+    {
+        RedoFilterChange();
+    }
+    else if (nChar == VK_RETURN && m_mainFrame.SendEnterToProcesses())
+    {
+        // handled: programs that are run by DebugView++ and wait for an Enter (like a batch file with 'pause') get it
+    }
     else
     {
         SetMsgHandled(win32::False);
@@ -215,6 +281,7 @@ void CLogView::OnKeyDown(UINT nChar, UINT /*nRepCnt*/, UINT /*nFlags*/)
 
 void CLogView::OnViewColumn(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*/)
 {
+    SyncColumns(); // UpdateColumns recreates the columns, keep the width and order the user gave them
     auto& column = m_columns[nID - ID_VIEW_COLUMN_FIRST];
     column.enable = !column.enable;
     UpdateColumns();
@@ -226,6 +293,7 @@ CLogView::CLogView(std::wstring name, CMainFrame& mainFrame, LogFile& logFile, L
     m_logFile(logFile),
     m_filter(std::move(filter)),
     m_firstLine(0),
+    m_timeOrigin(0.0),
     m_clockTime(false),
     m_processColors(false),
     m_autoScrollDown(true),
@@ -275,6 +343,38 @@ Column::type CLogView::SubItemToColumn(int iSubItem) const
     return static_cast<Column::type>(column.iSubItem);
 }
 
+// The user can change the width and the order of the columns in the header, m_columns is what is saved (and used to create
+// the columns again) so it has to be updated from the columns. The order of a column that is shown is its position in the header,
+// the order of a column that is not shown does not change.
+void CLogView::SyncColumns()
+{
+    const int columns = GetHeader().GetItemCount();
+    for (int i = 0; i < columns; ++i)
+    {
+        LVCOLUMN column = {};
+        column.mask = LVCF_SUBITEM | LVCF_WIDTH | LVCF_ORDER;
+        if (GetColumn(i, &column) == 0 || column.iSubItem < 0 || column.iSubItem >= static_cast<int>(m_columns.size()))
+        {
+            continue;
+        }
+
+        auto& info = m_columns[column.iSubItem];
+        info.column.cx = column.cx;
+        info.column.iOrder = column.iOrder;
+    }
+}
+
+void CLogView::OnDpiChanged(UINT oldDpi, UINT newDpi)
+{
+    SyncColumns(); // use the widths the user gave the columns
+    for (auto& item : m_columns)
+    {
+        item.column.cx = Win32::ScaleBetweenDpi(item.column.cx, oldDpi, newDpi);
+    }
+    UpdateColumns();
+    Invalidate();
+}
+
 void CLogView::UpdateColumns()
 {
     int columns = GetHeader().GetItemCount();
@@ -283,13 +383,31 @@ void CLogView::UpdateColumns()
         DeleteColumn(0);
     }
 
-    int col = 0;
+    // insert in the order of the columns, then move them, the order of a column can not be set before the columns it is
+    // ordered between exist (and the order of a column that is not shown is not part of the order of those that are).
+    std::vector<ColumnInfo*> shown;
     for (auto& item : m_columns)
     {
         if (item.enable)
         {
-            InsertColumn(col++, &item.column);
+            shown.push_back(&item);
         }
+    }
+
+    int col = 0;
+    for (auto* pItem : shown)
+    {
+        LVCOLUMN column = pItem->column;
+        column.mask &= ~static_cast<UINT>(LVCF_ORDER);
+        InsertColumn(col++, &column);
+    }
+
+    std::vector<int> order(shown.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [&shown](int a, int b) { return shown[a]->column.iOrder < shown[b]->column.iOrder; });
+    if (!order.empty())
+    {
+        SetColumnOrderArray(static_cast<int>(order.size()), order.data());
     }
 }
 
@@ -309,18 +427,36 @@ ColumnInfo MakeColumn(Column::type column, const wchar_t* name, int format, int 
 LRESULT CLogView::OnCreate(const CREATESTRUCT* /*pCreate*/)
 {
     DefWindowProc();
+
     m_hdr.SubclassWindow(GetHeader());
-    m_columns.push_back(MakeColumn(Column::Bookmark, L"", LVCFMT_RIGHT, 20));
-    m_columns.push_back(MakeColumn(Column::Line, L"Line", LVCFMT_RIGHT, 60));
-    m_columns.push_back(MakeColumn(Column::Date, L"Date", LVCFMT_RIGHT, 90));
+
+    // the tooltip with the whole message, the text is requested (TTN_GETDISPINFO) when the tooltip is about to be shown.
+    // It covers the whole window (TTF_SUBCLASS makes it follow the mouse), what is shown depends on the item under the mouse.
+    m_toolTip.Create(m_hWnd, nullptr, nullptr, TTS_NOPREFIX | TTS_ALWAYSTIP);
+    m_toolTip.SetMaxTipWidth(::GetSystemMetrics(SM_CXSCREEN) / 2); // required for multiple lines
+    CRect everywhere(0, 0, 32000, 32000);
+    CToolInfo toolInfo(TTF_SUBCLASS, m_hWnd, 1, &everywhere, LPSTR_TEXTCALLBACK);
+    m_toolTip.AddTool(&toolInfo);
+    const UINT dpi = Win32::GetDpiForWindow(*this); // the default width of the columns is in pixels at 96 DPI
+    m_columns.push_back(MakeColumn(Column::Bookmark, L"", LVCFMT_RIGHT, Win32::ScaleToDpi(20, dpi)));
+    m_columns.push_back(MakeColumn(Column::Line, L"Line", LVCFMT_RIGHT, Win32::ScaleToDpi(60, dpi)));
+    m_columns.push_back(MakeColumn(Column::Date, L"Date", LVCFMT_RIGHT, Win32::ScaleToDpi(90, dpi)));
     m_columns.back().enable = false; // Default no Date column
-    m_columns.push_back(MakeColumn(Column::Time, L"Time", LVCFMT_RIGHT, 90));
-    m_columns.push_back(MakeColumn(Column::Pid, L"PID", LVCFMT_RIGHT, 60));
-    m_columns.push_back(MakeColumn(Column::Process, L"Process", LVCFMT_LEFT, 140));
-    m_columns.push_back(MakeColumn(Column::Message, L"Message", LVCFMT_LEFT, 1500));
+    m_columns.push_back(MakeColumn(Column::Time, L"Time", LVCFMT_RIGHT, Win32::ScaleToDpi(90, dpi)));
+    m_columns.push_back(MakeColumn(Column::Pid, L"PID", LVCFMT_RIGHT, Win32::ScaleToDpi(60, dpi)));
+    m_columns.push_back(MakeColumn(Column::Process, L"Process", LVCFMT_LEFT, Win32::ScaleToDpi(140, dpi)));
+    m_columns.push_back(MakeColumn(Column::Message, L"Message", LVCFMT_LEFT, Win32::ScaleToDpi(1500, dpi)));
     UpdateColumns();
 
-    ApplyFilters();
+    if (m_linesCopied)
+    {
+        SetItemCountEx(static_cast<int>(m_logLines.size()), LVSICF_NOSCROLL);
+        EndUpdate();
+    }
+    else
+    {
+        ApplyFilters();
+    }
 
     m_pDropTargetSupport = Win32::CreateComObject<DropTargetSupport>();
     m_pDropTargetSupport->Register(*this);
@@ -539,6 +675,15 @@ void CLogView::OnLButtonDown(UINT flags, CPoint point)
 void CLogView::OnMouseMove(UINT /*flags*/, CPoint point)
 {
     SetMsgHandled(win32::False);
+
+    // the tooltip shows the message of the item below the mouse, hide it when the mouse moves to another item so it is requested again
+    const int item = GetMessageItemAt(point);
+    if (item != m_toolTipItem)
+    {
+        m_toolTipItem = item;
+        m_toolTip.Pop();
+    }
+
     if (!m_dragging)
     {
         return;
@@ -778,27 +923,57 @@ void InsertHighlight(std::vector<Highlight>& highlights, const Highlight& highli
 
 void InsertHighlight(std::vector<Highlight>& highlights, std::wstring_view text, std::wstring match, TextColor color)
 {
-    auto line = boost::make_iterator_range(text);
+    if (match.empty())
+    {
+        return; // nothing to highlight
+    }
+
+    size_t pos = 0;
     for (;;)
     {
-        auto range = boost::algorithm::ifind_first(line, match);
-        if (range.empty())
+        const size_t found = IFind(text, match, pos);
+        if (found == std::wstring_view::npos)
         {
             break;
         }
-        int begin = ExpandedTabOffset(text, static_cast<int>(range.begin() - text.begin()));
-        int end = ExpandedTabOffset(text, static_cast<int>(range.end() - text.begin()));
+        int begin = ExpandedTabOffset(text, static_cast<int>(found));
+        int end = ExpandedTabOffset(text, static_cast<int>(found + match.size()));
         InsertHighlight(highlights, Highlight(1, begin, end, color));
-        line = boost::make_iterator_range(range.end(), line.end());
+        pos = found + match.size(); // the next match is after this one
     }
+}
+
+// For every byte of the UTF-8 text, the index of the character it is part of in the UTF-16 text (and one more for the end).
+std::vector<int> Utf8ToWideIndex(const std::string& utf8)
+{
+    std::vector<int> index;
+    index.reserve(utf8.size() + 1);
+    int wide = 0;
+    int current = 0;
+    for (unsigned char c : utf8)
+    {
+        if ((c & 0xC0) != 0x80) // not a continuation byte: the start of a character
+        {
+            current = wide;
+            wide += c >= 0xF0 ? 2 : 1; // characters outside the BMP are 2 wide characters
+        }
+        index.push_back(current);
+    }
+    index.push_back(wide);
+    return index;
 }
 
 std::vector<Highlight> CLogView::GetHighlights(std::wstring_view text) const
 {
     std::vector<Highlight> highlights;
+
+    // the filters work on UTF-8, the text of the view is UTF-16: search in the UTF-8 text, the positions are converted back
+    std::string narrow;
+    std::vector<int> wideIndex;
+
     int highlightId = 1;
 
-    // Quick Token filter: highest priority, uses cached wregex (no recompilation)
+    // Quick Token filter: highest priority, uses the compiled filter in m_quickFilters (no recompilation)
     bool hasQuickToken = false;
     for (auto& f : m_quickFilters)
     {
@@ -810,17 +985,27 @@ std::vector<Highlight> CLogView::GetHighlights(std::wstring_view text) const
     }
     if (hasQuickToken && !m_quickFilterState.text.empty())
     {
-        const wchar_t* testEnd = text.data() + text.size();
-        std::wcregex_iterator begin(text.data(), testEnd, m_quickWideRegex);
-        std::wcregex_iterator end;
-        int id = ++highlightId;
-        COLORREF bg = RGB(173, 216, 230);
-        COLORREF fg = RGB(0, 0, 0);
-        for (auto tok = begin; tok != end; ++tok)
+        for (auto& quickFilter : m_quickFilters)
         {
-            int beginIndex = ExpandedTabOffset(text, static_cast<int>(tok->position(0)));
-            int endIndex = ExpandedTabOffset(text, static_cast<int>(tok->position(0) + tok->length(0)));
-            InsertHighlight(highlights, Highlight(id, beginIndex, endIndex, TextColor(bg, fg)));
+            if (!quickFilter.enable || quickFilter.filterType != FilterType::Token)
+            {
+                continue;
+            }
+
+            if (wideIndex.empty())
+            {
+                narrow = Str(text).str();
+                wideIndex = Utf8ToWideIndex(narrow);
+            }
+
+            int id = ++highlightId;
+            COLORREF bg = RGB(173, 216, 230);
+            COLORREF fg = RGB(0, 0, 0);
+            quickFilter.re.ForEachMatch(narrow, [&](const RegexMatch& match) {
+                int beginIndex = ExpandedTabOffset(text, wideIndex[match.Position()]);
+                int endIndex = ExpandedTabOffset(text, wideIndex[match.Position() + match.Length()]);
+                InsertHighlight(highlights, Highlight(id, beginIndex, endIndex, TextColor(bg, fg)));
+            });
         }
     }
 
@@ -831,33 +1016,36 @@ std::vector<Highlight> CLogView::GetHighlights(std::wstring_view text) const
             continue;
         }
 
-        const wchar_t* testEnd = text.data() + text.size();
-        std::wstring pattern = WStr(MakePattern(filter.matchType, filter.text));
-        std::wregex re(pattern);
-
-        std::wcregex_iterator begin(text.data(), testEnd, re);
-        std::wcregex_iterator end;
-        int id = ++highlightId;
-        for (auto tok = begin; tok != end; ++tok)
+        if (wideIndex.empty())
         {
-            int first = 0;
-            int count = 1;
-            if (tok->size() > 1 && filter.matchType == MatchType::RegexGroups)
+            narrow = Str(text).str();
+            wideIndex = Utf8ToWideIndex(narrow);
+        }
+
+        int id = ++highlightId;
+        filter.re.ForEachMatch(narrow, [&](const RegexMatch& match) {
+            size_t first = 0;
+            size_t count = 1;
+            if (match.size() > 1 && filter.matchType == MatchType::RegexGroups)
             {
                 first = 1;
-                count = static_cast<int>(tok->size());
+                count = match.size();
             }
-            for (int i = first; i < count; ++i)
+            for (size_t i = first; i < count; ++i)
             {
-                int beginIndex = ExpandedTabOffset(text, static_cast<int>(tok->position(i)));
-                int endIndex = ExpandedTabOffset(text, static_cast<int>(tok->position(i) + tok->length(i)));
+                if (!match.Matched(i))
+                {
+                    continue;
+                }
+                int beginIndex = ExpandedTabOffset(text, wideIndex[match.Position(i)]);
+                int endIndex = ExpandedTabOffset(text, wideIndex[match.Position(i) + match.Length(i)]);
 
                 if (filter.bgColor == Colors::Auto)
                 {
-                    auto itc = m_matchColors.find(Str(tok->str(i)));
+                    auto itc = m_matchColors.find(ToLower(std::string(match.Group(i)))); // the keys are in lower case, see MatchKey
                     if (itc != m_matchColors.end())
                     {
-                        InsertHighlight(highlights, Highlight(id, beginIndex, endIndex, TextColor(itc->second, Colors::Text())));
+                        InsertHighlight(highlights, Highlight(id, beginIndex, endIndex, TextColor(Colors::Adapt(itc->second), Colors::TextOn(Colors::Adapt(itc->second)))));
                     }
                 }
                 else
@@ -865,7 +1053,7 @@ std::vector<Highlight> CLogView::GetHighlights(std::wstring_view text) const
                     InsertHighlight(highlights, Highlight(id, beginIndex, endIndex, TextColor(filter.bgColor, filter.fgColor)));
                 }
             }
-        }
+        });
     }
 
     InsertHighlight(highlights, text, m_highlightText, TextColor(Colors::FindHighlightBackground(), Colors::FindHighlightText()));
@@ -873,9 +1061,66 @@ std::vector<Highlight> CLogView::GetHighlights(std::wstring_view text) const
     return highlights;
 }
 
-void DrawHighlightedText(HDC hdc, const RECT& rect, std::wstring text, std::vector<Highlight> highlights, const Highlight& selection)
+// Very long lines are wider than GDI can draw (32767 device units) and would not be drawn at all.
+// Only the part of the text that is actually visible is needed, so cut the text down to that part.
+// On return 'rect' starts where the remaining text starts, and 'highlights' are relative to the remaining text.
+void ClipTextToVisibleRange(HDC hdc, RECT& rect, std::wstring& text, std::vector<Highlight>& highlights)
 {
+    constexpr size_t minLengthToClip = 512;
+    if (text.size() < minLengthToClip)
+    {
+        return;
+    }
+
+    RECT clip = rect;
+    const int clipType = GetClipBox(hdc, &clip);
+    if (clipType == ERROR || clipType == NULLREGION)
+    {
+        clip = rect;
+    }
+
+    const int visibleLeft = std::max(rect.left, clip.left);
+    const int visibleRight = std::min(rect.right, clip.right);
+    if (visibleRight <= visibleLeft)
+    {
+        text.clear();
+        highlights.clear();
+        return;
+    }
+
+    int skippedWidth = 0;
+    const size_t skipped = CountFittingChars(hdc, text, 0, visibleLeft - rect.left, skippedWidth);
+
+    // when the text is cut at the right edge of the column, keep one extra character so AddEllipsis sees the overflow
+    int visibleWidth = 0;
+    size_t length = CountFittingChars(hdc, text, skipped, visibleRight - (rect.left + skippedWidth), visibleWidth);
+    if (visibleRight == rect.right && skipped + length < text.size())
+    {
+        ++length;
+    }
+
+    text = text.substr(skipped, length);
+    rect.left += skippedWidth;
+
+    const int offset = static_cast<int>(skipped);
+    const int size = static_cast<int>(text.size());
+    std::vector<Highlight> clipped;
+    for (auto& highlight : highlights)
+    {
+        if (highlight.end <= offset || highlight.begin >= offset + size)
+        {
+            continue;
+        }
+        clipped.emplace_back(highlight.id, std::max(highlight.begin - offset, 0), std::min(highlight.end - offset, size), highlight.color);
+    }
+    highlights = std::move(clipped);
+}
+
+void DrawHighlightedText(HDC hdc, const RECT& columnRect, std::wstring text, std::vector<Highlight> highlights, const Highlight& selection)
+{
+    RECT rect = columnRect;
     InsertHighlight(highlights, selection);
+    ClipTextToVisibleRange(hdc, rect, text, highlights);
     AddEllipsis(hdc, text, rect.right - rect.left);
 
     int textSize = static_cast<int>(text.size());
@@ -912,7 +1157,8 @@ void CLogView::DrawBookmark(CDCHandle dc, int iItem) const
         return;
     }
     RECT rect = GetSubItemRect(iItem, 0, LVIR_BOUNDS);
-    dc.DrawIconEx(rect.left /* + GetHeader().GetBitmapMargin() */, rect.top + (rect.bottom - rect.top - 16) / 2, m_hBookmarkIcon.get(), 0, 0, 0, nullptr, DI_NORMAL | DI_COMPAT);
+    const int iconSize = Win32::ScaleToDpi(16, Win32::GetDpiForWindow(*this)); // the icon is 16x16 pixels at 96 DPI
+    dc.DrawIconEx(rect.left /* + GetHeader().GetBitmapMargin() */, rect.top + (rect.bottom - rect.top - iconSize) / 2, m_hBookmarkIcon.get(), iconSize, iconSize, 0, nullptr, DI_NORMAL | DI_COMPAT);
 }
 
 ItemData CLogView::GetItemData(int iItem) const
@@ -1004,7 +1250,7 @@ std::wstring CLogView::GetColumnText(int iItem, Column::type column) const
     {
     case Column::Line: return std::to_wstring(iItem + 1ULL);
     case Column::Date: return WStr(GetDateText(msg.systemTime));
-    case Column::Time: return WStr(m_clockTime ? GetTimeText(msg.systemTime) : GetTimeText(msg.time));
+    case Column::Time: return WStr(m_clockTime ? GetTimeText(msg.systemTime) : GetTimeText(msg.time - m_timeOrigin));
     case Column::Pid: return std::to_wstring(msg.processId + 0ULL);
     case Column::Process: return WStr(msg.processName);
     case Column::Message: return WStr(msg.text);
@@ -1024,6 +1270,44 @@ LRESULT CLogView::OnGetDispInfo(NMHDR* pnmh)
 
     m_dispInfoText = GetColumnText(item.iItem, SubItemToColumn(item.iSubItem));
     item.pszText = &m_dispInfoText[0];
+    return 0;
+}
+
+// returns the item when the point is over the message column of an item, otherwise -1
+int CLogView::GetMessageItemAt(CPoint point)
+{
+    LVHITTESTINFO info = {};
+    info.pt = point;
+    SubItemHitTest(&info);
+    if ((info.flags & LVHT_ONITEM) == 0 || info.iSubItem != ColumnToSubItem(Column::Message) || info.iItem >= static_cast<int>(m_logLines.size()))
+    {
+        return -1;
+    }
+    return info.iItem;
+}
+
+// Shows the whole message in a tooltip when the mouse is over the message column (like Sysinternals DebugView does).
+// The tooltip of a listview (LVN_GETINFOTIP) is only shown for the first column, so a tooltip control is used.
+LRESULT CLogView::OnToolTipGetDispInfo(NMHDR* pnmh)
+{
+    // the listview has tooltips of its own (using a different font), that send TTN_GETDISPINFO to this window too, leave those alone,
+    // otherwise they show the message as well.
+    if (pnmh->hwndFrom != m_toolTip.m_hWnd)
+    {
+        SetMsgHandled(win32::False);
+        return 0;
+    }
+
+    CPoint point;
+    ::GetCursorPos(&point);
+    ScreenToClient(&point);
+
+    const int item = GetMessageItemAt(point);
+    // the tooltip wraps the text itself (see SetMaxTipWidth), so no line length is imposed
+    m_toolTipText = item < 0 ? L"" : MakeInfoTipText(WStr(m_logFile[m_logLines[item].line].text).str(), std::numeric_limits<size_t>::max(), 100000);
+
+    auto pInfo = reinterpret_cast<NMTTDISPINFOW*>(pnmh);
+    pInfo->lpszText = m_toolTipText.data();
     return 0;
 }
 
@@ -1058,7 +1342,7 @@ SelectionInfo CLogView::GetViewRange() const
 
 bool Contains(const std::string& text, const std::string& substring)
 {
-    return !boost::algorithm::ifind_first(text, substring).empty();
+    return !substring.empty() && IContains(text, substring); // an empty text is never found
 }
 
 LRESULT CLogView::OnIncrementalSearch(NMHDR* pnmh)
@@ -1140,6 +1424,10 @@ void CLogView::ResetToLine(int line)
 {
     StopTracking();
     m_firstLine = line;
+
+    // the offset time is relative to the first line of the view: after 'Reset View to this line' that line is at 0.000000 (#282),
+    // after 'Reset View' (line 0) the offsets are again those of the log buffer
+    m_timeOrigin = (line > 0 && line >= m_logFile.BeginIndex() && line < m_logFile.EndIndex()) ? m_logFile[line].time : 0.0;
     ApplyFilters();
 }
 
@@ -1147,6 +1435,10 @@ void CLogView::OnViewExcludeLines(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*w
 {
     auto messages = GetSelectedMessages();
     int size = std::min(100, static_cast<int>(messages.size()));
+    if (size > 0)
+    {
+        RememberFilters();
+    }
     for (int i = 0; i < size; ++i)
     {
         m_filter.messageFilters.emplace_back(messages[i], MatchType::Simple, FilterType::Exclude, RGB(255, 255, 255), RGB(0, 0, 0));
@@ -1250,6 +1542,10 @@ void CLogView::AddProcessFilter(FilterType::type filterType, COLORREF bgColor, C
         names.insert(m_logFile[m_logLines[item].line].processName);
     }
 
+    if (!names.empty())
+    {
+        RememberFilters();
+    }
     for (auto& name : names)
     {
         m_filter.processFilters.emplace_back(Str(name), MatchType::Simple, filterType, bgColor, fgColor);
@@ -1308,6 +1604,7 @@ void CLogView::AddMessageFilter(FilterType::type filterType, COLORREF bgColor, C
         return;
     }
 
+    RememberFilters();
     m_filter.messageFilters.emplace_back(Str(m_highlightText), MatchType::Simple, filterType, bgColor, fgColor);
     ApplyFilters();
 }
@@ -1476,14 +1773,19 @@ void CLogView::SetAutoScrollStop(bool enable)
     m_autoScrollStop = enable;
 }
 
-const std::vector<ColumnInfo>& CLogView::GetColumns() const
+const std::vector<ColumnInfo>& CLogView::GetColumns()
 {
+    SyncColumns();
     return m_columns;
 }
 
 void CLogView::Clear()
 {
-    m_firstLine = m_logFile.Count();
+    m_firstLine = m_logFile.EndIndex();
+    if (m_logFile.EndIndex() == 0)
+    {
+        m_timeOrigin = 0.0; // the log was cleared, its timer starts again
+    }
     SetItemCount(0);
     m_dirty = false;
     m_logLines.clear();
@@ -1520,6 +1822,20 @@ void CLogView::Add(int beginIndex, int line, const Message& msg)
         Clear();
     }
 
+    // The lines that were removed from the log file (history size) can not be shown anymore, this has to be done also
+    // when the message itself is not shown, or the lines would refer to messages that are no longer there.
+    auto it = m_logLines.begin();
+    while (it != m_logLines.end() && it->line < beginIndex)
+    {
+        ++it;
+    }
+    if (it != m_logLines.begin())
+    {
+        m_logLines.erase(m_logLines.begin(), it);
+        m_dirty = true;
+        m_changed = true;
+    }
+
     if (!IsIncluded(msg))
     {
         return;
@@ -1532,12 +1848,6 @@ void CLogView::Add(int beginIndex, int line, const Message& msg)
 
     m_dirty = true;
     m_changed = true;
-    auto it = m_logLines.begin();
-    while (it != m_logLines.end() && it->line < beginIndex)
-    {
-        ++it;
-    }
-    m_logLines.erase(m_logLines.begin(), it);
 
     int viewline = static_cast<int>(m_logLines.size());
 
@@ -1841,14 +2151,24 @@ int CLogView::FindLine(Predicate pred, int direction) const
     return -1;
 }
 
+// returns true if the text was found on another line, the status bar shows what is going on, because a search can take a while
 bool CLogView::Find(std::wstring_view text, int direction)
+{
+    const std::wstring searched(text);
+    m_mainFrame.SetSearchStatus(L"Searching", searched);
+    const auto result = DoFind(text, direction);
+    m_mainFrame.SetSearchStatus(result == FindResult::NotFound ? L"Not found" : L"Found", searched);
+    return result == FindResult::Found;
+}
+
+CLogView::FindResult CLogView::DoFind(std::wstring_view text, int direction)
 {
     StopTracking();
 
     int line = FindLine([text, this](const LogLine& line) { return Contains(m_logFile[line.line].text, Str(text)); }, direction);
     if (line < 0)
     {
-        return false;
+        return FindResult::NotFound;
     }
 
     bool sameLine = GetItemState(line, LVIS_FOCUSED) != 0;
@@ -1859,11 +2179,11 @@ bool CLogView::Find(std::wstring_view text, int direction)
 
     if (sameLine && text == m_highlightText)
     {
-        return false;
+        return FindResult::AlreadyThere;
     }
 
     SetHighlightText(text);
-    return true;
+    return FindResult::Found;
 }
 
 bool CLogView::FindNext(std::wstring_view text)
@@ -1876,51 +2196,40 @@ bool CLogView::FindPrevious(std::wstring_view text)
     return Find(text, -1);
 }
 
-boost::property_tree::ptree MakePTree(const std::vector<ColumnInfo>& columns)
+std::vector<ColumnConfig> MakeColumnConfigs(const std::vector<ColumnInfo>& columns)
 {
-    boost::property_tree::ptree pt;
+    std::vector<ColumnConfig> result;
     for (int i = 0; i < Column::Count; ++i)
     {
         const ColumnInfo& col = columns[i];
-        boost::property_tree::ptree colPt;
-        colPt.put("Index", i);
-        colPt.put("Enable", col.enable);
-        colPt.put("Width", col.column.cx);
-        colPt.put("Order", col.column.iOrder);
-        pt.add_child("Column", colPt);
+        ColumnConfig config;
+        config.index = i;
+        config.enable = col.enable;
+        config.width = col.column.cx;
+        config.order = col.column.iOrder;
+        result.push_back(config);
     }
-    return pt;
+    return result;
 }
 
-void CLogView::ReadColumns(const boost::property_tree::ptree& pt)
+void CLogView::ReadColumns(const std::vector<ColumnConfig>& columns)
 {
-    for (auto& item : pt)
+    for (const auto& config : columns)
     {
-        if (item.first == "Column")
+        if (config.index >= 0 && static_cast<size_t>(config.index) < m_columns.size())
         {
-            const auto& colPt = item.second;
-            auto index = colPt.get_optional<size_t>("Index");
-            if (index && *index < m_columns.size())
+            ColumnInfo& col = m_columns[config.index];
+            if (config.enable)
             {
-                ColumnInfo& col = m_columns[*index];
-
-                auto enable = colPt.get_optional<bool>("Enable");
-                if (enable)
-                {
-                    col.enable = *enable;
-                }
-
-                auto width = colPt.get_optional<int>("Width");
-                if (width)
-                {
-                    col.column.cx = *width;
-                }
-
-                auto order = colPt.get_optional<int>("Order");
-                if (order)
-                {
-                    col.column.iOrder = *order;
-                }
+                col.enable = *config.enable;
+            }
+            if (config.width)
+            {
+                col.column.cx = *config.width;
+            }
+            if (config.order)
+            {
+                col.column.iOrder = *config.order;
             }
         }
     }
@@ -1980,6 +2289,7 @@ void CLogView::LoadSettings(CRegKey& reg)
 
 void CLogView::SaveSettings(CRegKey& reg)
 {
+    SyncColumns();
     reg.SetDWORDValue(L"AutoScrollStop", static_cast<DWORD>(GetAutoScrollStop()));
     reg.SetDWORDValue(L"ClockTime", static_cast<DWORD>(GetClockTime()));
     reg.SetDWORDValue(L"ShowProcessColors", static_cast<DWORD>(GetViewProcessColors()));
@@ -2070,8 +2380,61 @@ LogFilter CLogView::GetFilters() const
 void CLogView::SetFilters(const LogFilter& filter)
 {
     StopTracking();
+    RememberFilters();
     m_filter = filter;
     ApplyFilters();
+}
+
+// Filtering the whole log buffer is the expensive part of creating a view (every message is read and matched with every filter),
+// a copy of a view that has the same filters can have the result of that of the other view.
+void CLogView::CopyLinesFrom(const CLogView& source)
+{
+    ATLASSERT(&m_logFile == &source.m_logFile);
+    m_filter = source.m_filter; // with the state of the filters, for example if a 'once' filter matched already
+    m_matchColors = source.m_matchColors;
+    m_quickFilterState = source.m_quickFilterState; // the copied lines are already filtered by it
+    m_quickFilters = source.m_quickFilters;
+    m_firstLine = source.m_firstLine;
+    m_timeOrigin = source.m_timeOrigin;
+    m_logLines = source.m_logLines;
+    m_linesCopied = true;
+}
+
+void CLogView::RememberFilters()
+{
+    m_filterHistory.Push(m_filter);
+}
+
+void CLogView::UndoFilterChange()
+{
+    StopTracking();
+    if (!m_filterHistory.Undo(m_filter))
+    {
+        MessageBeep(MB_ICONASTERISK); // nothing to undo
+        return;
+    }
+    ApplyFilters();
+}
+
+void CLogView::RedoFilterChange()
+{
+    StopTracking();
+    if (!m_filterHistory.Redo(m_filter))
+    {
+        MessageBeep(MB_ICONASTERISK);
+        return;
+    }
+    ApplyFilters();
+}
+
+void CLogView::OnViewFilterUndo(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
+{
+    UndoFilterChange();
+}
+
+void CLogView::OnViewFilterRedo(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
+{
+    RedoFilterChange();
 }
 
 std::vector<int> CLogView::GetBookmarks() const
@@ -2121,8 +2484,8 @@ void CLogView::ApplyFilters()
 
     std::deque<LogLine> logLines;
     //    logLines.reserve(m_logLines.size());
-    int count = m_logFile.Count();
-    int line = m_firstLine;
+    int count = m_logFile.EndIndex();
+    int line = std::max(m_firstLine, m_logFile.BeginIndex()); // lines can be removed because of the history size
     int item = 0;
     focusItem = -1;
     while (line < count)
@@ -2179,7 +2542,7 @@ TextColor CLogView::GetTextColor(const Message& msg) const
     for (auto& filter : m_quickFilters)
     {
         if (filter.enable && filter.filterType == FilterType::Highlight &&
-            std::regex_search(msg.text, filter.re))
+            filter.re.Search(msg.text))
         {
             return TextColor(filter.bgColor, filter.fgColor);
         }
@@ -2189,15 +2552,15 @@ TextColor CLogView::GetTextColor(const Message& msg) const
     auto messageFilters = MoveHighlighFiltersToFront(m_filter.messageFilters);
     for (auto& filter : messageFilters)
     {
-        std::smatch match;
-        if (filter.enable && FilterSupportsColor(filter.filterType) && std::regex_search(msg.text, match, filter.re))
+        RegexMatch match;
+        if (filter.enable && FilterSupportsColor(filter.filterType) && filter.re.Search(msg.text, match))
         {
             if (filter.bgColor == Colors::Auto)
             {
                 auto it = m_matchColors.find(MatchKey(match, filter.matchType));
                 if (it != m_matchColors.end())
                 {
-                    return TextColor(it->second, Colors::ContrastingText(it->second));
+                    return TextColor(Colors::Adapt(it->second), Colors::TextOn(Colors::Adapt(it->second)));
                 }
             }
             else
@@ -2211,15 +2574,19 @@ TextColor CLogView::GetTextColor(const Message& msg) const
     auto processFilters = MoveHighlighFiltersToFront(m_filter.processFilters);
     for (auto& filter : processFilters)
     {
-        if (filter.enable && FilterSupportsColor(filter.filterType) && std::regex_search(msg.processName, filter.re))
+        if (filter.enable && FilterSupportsColor(filter.filterType) && filter.re.Search(msg.processName))
         {
             return TextColor(filter.bgColor, filter.fgColor);
         }
     }
 
     // Priority 4: Process color / Default
-    COLORREF background = m_processColors ? msg.color : Colors::WindowBackground();
-    return TextColor(background, Colors::ContrastingText(background));
+    if (m_processColors)
+    {
+        const auto background = Colors::Adapt(msg.color);
+        return TextColor(background, Colors::TextOn(background));
+    }
+    return TextColor(Colors::WindowBackground(), Colors::Text());
 }
 
 bool CLogView::IsClearMessage(const Message& msg) const
@@ -2253,7 +2620,7 @@ bool CLogView::IsIncluded(const Message& msg)
                 continue;
             if (f.filterType != FilterType::Include && f.filterType != FilterType::Exclude)
                 continue;
-            bool matched = std::regex_search(msg.text, f.re);
+            bool matched = f.re.Search(msg.text);
             if (f.filterType == FilterType::Exclude && matched)
                 return false;
             if (f.filterType == FilterType::Include && !matched)
@@ -2312,46 +2679,11 @@ static std::string ConvertAndSyntax(const std::string& text)
 }
 
 // Same logic for wstring
-static std::wstring ConvertAndSyntaxW(const std::wstring& text)
-{
-    std::wstring upper = text;
-    std::transform(upper.begin(), upper.end(), upper.begin(), ::towupper);
-
-    const std::wstring sep = L" AND ";
-    std::vector<std::wstring> terms;
-    size_t pos = 0;
-    size_t upperPos = 0;
-    while (true)
-    {
-        size_t found = upper.find(sep, upperPos);
-        if (found == std::wstring::npos)
-        {
-            terms.push_back(text.substr(pos));
-            break;
-        }
-        terms.push_back(text.substr(pos, found - pos));
-        pos = found + sep.size();
-        upperPos = found + sep.size();
-    }
-
-    if (terms.size() <= 1)
-        return text;
-
-    std::wstring result;
-    for (auto& term : terms)
-    {
-        if (!term.empty())
-            result += L"(?=.*" + term + L")";
-    }
-    return result;
-}
-
 bool CLogView::RebuildQuickFilters()
 {
     if (m_quickFilterState.IsEmpty())
     {
         m_quickFilters.clear();
-        m_quickWideRegex = std::wregex{};
         return true;
     }
 
@@ -2360,11 +2692,6 @@ bool CLogView::RebuildQuickFilters()
 
     try
     {
-        // Test compile — throws std::regex_error if invalid (case-insensitive)
-        std::regex testRe(narrowText, std::regex::ECMAScript | std::regex::icase);
-        std::wstring wideText = ConvertAndSyntaxW(m_quickFilterState.text);
-        std::wregex testWre(wideText, std::regex::ECMAScript | std::regex::icase);
-
         // Transactional: build all new filters before replacing
         std::vector<Filter> newFilters;
 
@@ -2392,12 +2719,8 @@ bool CLogView::RebuildQuickFilters()
 
         // Commit atomically
         m_quickFilters = std::move(newFilters);
-        if (m_quickFilterState.token)
-            m_quickWideRegex = std::move(testWre);
-        else
-            m_quickWideRegex = std::wregex{};
     }
-    catch (const std::regex_error&)
+    catch (const RegexError&)
     {
         // Keep existing cache; caller signals error indicator
         return false;

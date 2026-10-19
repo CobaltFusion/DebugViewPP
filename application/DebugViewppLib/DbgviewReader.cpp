@@ -16,7 +16,7 @@
 namespace fusion {
 namespace debugviewpp {
 
-const std::string SysinternalsDebugViewAgentPort = "2020";
+const uint16_t SysinternalsDebugViewAgentPort = 2020;
 
 DbgviewReader::DbgviewReader(Timer& timer, ILineBuffer& linebuffer, const std::string& hostname) :
     PolledLogSource(timer, SourceType::Pipe, linebuffer, 40),
@@ -98,7 +98,7 @@ void DbgviewReader::SetAutoNewLine(bool value)
 void DbgviewReader::Loop()
 {
     SetDescription(wstringbuilder() << "Dbgview Agent at " << m_hostname);
-    m_iostream.connect(m_hostname, SysinternalsDebugViewAgentPort);
+    m_iostream.Connect(m_hostname, SysinternalsDebugViewAgentPort);
     const std::string processName("[tcp]");
 
     Write<DWORD>(m_iostream, Magic::RequestQueryPerformanceFrequency);
@@ -108,7 +108,7 @@ void DbgviewReader::Loop()
 
     if (!m_iostream || qpFrequency == 0)
     {
-        LogSource::Add(stringbuilder() << "Unable to connect to " << GetDescription() << ", " << m_iostream.error().message());
+        LogSource::Add(stringbuilder() << "Unable to connect to " << GetDescription() << ", " << m_iostream.ErrorMessage());
         Signal();
         return;
     }
@@ -156,11 +156,17 @@ void DbgviewReader::Loop()
             continue;
         }
 
-        // dont read from the tcp::iostream directly,
+        // dont read from the tcp stream directly,
         // instead use read() to receive the complete message.
         // this allows us to use ss.tellg() to determine the amount of trash bytes.
         std::vector<char> buffer(messageLength);
         m_iostream.read(buffer.data(), messageLength);
+        if (!m_iostream)
+        {
+            AddMessage(0, processName, "<error reading message>");
+            Signal();
+            break;
+        }
         std::stringstream ss(std::ios_base::in | std::ios_base::out | std::ios::binary);
         ss.write(buffer.data(), buffer.size());
 
@@ -183,7 +189,8 @@ void DbgviewReader::Loop()
             }
             auto time = (qpcTime - t0) * timerUnit;
 
-            if (buffer[20] == Magic::ColumnnOneMark)
+            // the mark directly follows the 20 byte header (lineNr, filetime, qpcTime) of this message
+            if (ss.peek() == static_cast<int>(Magic::ColumnnOneMark))
             {
                 unsigned char c1 = 0;
                 unsigned char c2 = 0;
@@ -211,11 +218,20 @@ void DbgviewReader::Loop()
     }
 }
 
+DbgviewReader::~DbgviewReader()
+{
+    DbgviewReader::Abort();
+}
+
+// Abort() is called more than once (for example by LogSources::Abort and again when the source is removed)
 void DbgviewReader::Abort()
 {
-    m_iostream.close();
+    m_iostream.Close();
     LogSource::Abort();
-    m_thread.join();
+    if (m_thread.joinable())
+    {
+        m_thread.join();
+    }
 }
 
 } // namespace debugviewpp

@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include <boost/asio.hpp>
+#include "Win32/TcpStream.h"
 #include "PolledLogSource.h"
 
 namespace fusion {
@@ -31,6 +31,7 @@ class DbgviewReader : public PolledLogSource
 {
 public:
     DbgviewReader(Timer& timer, ILineBuffer& linebuffer, const std::string& hostname);
+    ~DbgviewReader() override;
 
     void SetAutoNewLine(bool value) override;
     void Abort() override;
@@ -38,7 +39,7 @@ public:
 private:
     void Loop();
     std::string m_hostname;
-    boost::asio::ip::tcp::iostream m_iostream;
+    Win32::TcpStream m_iostream;
 
     std::thread m_thread;
 };

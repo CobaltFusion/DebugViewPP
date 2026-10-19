@@ -1,6 +1,7 @@
 #pragma once
 #include "DebugViewppLib/ThemePalette.h" // pour ThemeKind
 #include <cstdint>
+#include <optional>
 
 namespace fusion {
 namespace debugviewpp {
@@ -19,6 +20,8 @@ struct ThemeEnvironment
 ThemeKind         ResolveThemeKind(ThemeOverride pref, const ThemeEnvironment& env) noexcept;
 NativeProcessMode ResolveNativeProcessMode(ThemeOverride pref, const ThemeEnvironment& env) noexcept;
 ThemeOverride     ParseThemeOverride(std::uint32_t rawValue) noexcept;
+// The stored override wins; without it the DWORD "DarkTheme" of v1.30 (1 = dark) is migrated: 1 -> ForceDark, 0 or absent -> Auto.
+ThemeOverride     ResolveStoredThemeOverride(std::optional<std::uint32_t> stored, std::optional<std::uint32_t> legacyDarkTheme) noexcept;
 
 // Bitmask de raisons de refresh — plusieurs événements peuvent s'accumuler avant consommation
 enum class ThemeRefreshReason : std::uint32_t

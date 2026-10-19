@@ -118,10 +118,30 @@ ScopedTextAlign::~ScopedTextAlign()
 
 std::wstring MultiByteToWideChar(std::string_view str)
 {
-    int buf_size = static_cast<int>(str.size() + 2);
-    std::vector<wchar_t> buf(buf_size);
-    size_t write_len = ::MultiByteToWideChar(0, 0, str.data(), static_cast<int>(str.size()), buf.data(), buf_size);
-    return std::wstring(buf.data(), buf.data() + write_len);
+    str = StripUtf8Bom(str);
+
+    if (str.empty())
+    {
+        return {};
+    }
+
+    int utf8_len = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(), static_cast<int>(str.size()), nullptr, 0);
+    if (utf8_len > 0)
+    {
+        std::wstring wstr(utf8_len, L'\0');
+        ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(), static_cast<int>(str.size()), wstr.data(), utf8_len);
+        return wstr;
+    }
+
+    int acp_len = ::MultiByteToWideChar(CP_ACP, 0, str.data(), static_cast<int>(str.size()), nullptr, 0);
+    if (acp_len > 0)
+    {
+        std::wstring wstr(acp_len, L'\0');
+        ::MultiByteToWideChar(CP_ACP, 0, str.data(), static_cast<int>(str.size()), wstr.data(), acp_len);
+        return wstr;
+    }
+
+    return {};
 }
 
 std::wstring MultiByteToWideChar_std(std::string_view str) // supposedly more reliable, but not working.
@@ -134,10 +154,20 @@ std::wstring MultiByteToWideChar_std(std::string_view str) // supposedly more re
 
 std::string WideCharToMultiByte(std::wstring_view str)
 {
-    size_t buf_size = str.size() * 2 + 2;
-    std::vector<char> buf(buf_size);
-    size_t write_len = ::WideCharToMultiByte(0, 0, str.data(), static_cast<int>(str.size()), buf.data(), static_cast<int>(buf.size()), nullptr, nullptr);
-    return std::string(buf.data(), buf.data() + write_len);
+    if (str.empty())
+    {
+        return {};
+    }
+
+    int len = ::WideCharToMultiByte(CP_UTF8, 0, str.data(), static_cast<int>(str.size()), nullptr, 0, nullptr, nullptr);
+    if (len > 0)
+    {
+        std::string res(len, '\0');
+        ::WideCharToMultiByte(CP_UTF8, 0, str.data(), static_cast<int>(str.size()), res.data(), len, nullptr, nullptr);
+        return res;
+    }
+
+    return {};
 }
 
 Win32Error::Win32Error(DWORD error, const std::string& what) :
@@ -510,7 +540,7 @@ ScopedCursor::~ScopedCursor()
     }
 }
 
-void SetPrivilege(HANDLE hToken, const wchar_t* privilege, bool enablePrivilege)
+bool SetPrivilege(HANDLE hToken, const wchar_t* privilege, bool enablePrivilege)
 {
     TOKEN_PRIVILEGES tp;
     LUID luid;
@@ -523,13 +553,50 @@ void SetPrivilege(HANDLE hToken, const wchar_t* privilege, bool enablePrivilege)
     tp.Privileges[0].Luid = luid;
     tp.Privileges[0].Attributes = enablePrivilege ? SE_PRIVILEGE_ENABLED : 0;
 
+    ::SetLastError(ERROR_SUCCESS);
     if (AdjustTokenPrivileges(hToken, FALSE, &tp, sizeof(tp), nullptr, nullptr) == 0)
     {
         ThrowLastError("AdjustTokenPrivileges");
     }
+
+    // AdjustTokenPrivileges succeeds when the token does not have the privilege, but then it reports ERROR_NOT_ALL_ASSIGNED
+    return ::GetLastError() != ERROR_NOT_ALL_ASSIGNED;
 }
 
-void SetPrivilege(const wchar_t* privilege, bool enablePrivilege)
+UINT GetDpiForWindow(HWND hWnd)
+{
+    // GetDpiForWindow exists since Windows 10 1607
+    using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
+    static const auto getDpiForWindow = reinterpret_cast<GetDpiForWindowFn>(::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+    if (getDpiForWindow != nullptr && hWnd != nullptr)
+    {
+        const UINT dpi = getDpiForWindow(hWnd);
+        if (dpi != 0)
+        {
+            return dpi;
+        }
+    }
+
+    HDC hdc = ::GetDC(nullptr);
+    const int systemDpi = hdc != nullptr ? ::GetDeviceCaps(hdc, LOGPIXELSX) : 0;
+    if (hdc != nullptr)
+    {
+        ::ReleaseDC(nullptr, hdc);
+    }
+    return systemDpi > 0 ? static_cast<UINT>(systemDpi) : DefaultDpi;
+}
+
+int ScaleToDpi(int pixelsAt96Dpi, UINT dpi)
+{
+    return ::MulDiv(pixelsAt96Dpi, static_cast<int>(dpi), static_cast<int>(DefaultDpi));
+}
+
+int ScaleBetweenDpi(int pixels, UINT fromDpi, UINT toDpi)
+{
+    return fromDpi == 0 ? pixels : ::MulDiv(pixels, static_cast<int>(toDpi), static_cast<int>(fromDpi));
+}
+
+bool SetPrivilege(const wchar_t* privilege, bool enablePrivilege)
 {
     HANDLE handle;
     if (::OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &handle) == 0)
@@ -538,7 +605,7 @@ void SetPrivilege(const wchar_t* privilege, bool enablePrivilege)
     }
 
     Handle hToken(handle);
-    SetPrivilege(hToken.get(), privilege, enablePrivilege);
+    return SetPrivilege(hToken.get(), privilege, enablePrivilege);
 }
 
 // this retrieves the GetParentProcessId on platforms that support it

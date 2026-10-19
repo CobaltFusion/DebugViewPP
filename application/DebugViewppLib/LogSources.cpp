@@ -3,10 +3,10 @@
 // (See accompanying file LICENSE_1_0.txt or copy at
 // http://www.boost.org/LICENSE_1_0.txt)
 
+#include <algorithm>
 #include <cassert>
 #include <iostream>
 #include <chrono>
-#include <boost/algorithm/string.hpp>
 #include "CobaltFusion/stringbuilder.h"
 #include "CobaltFusion/thread.h"
 #include "CobaltFusion/fusionassert.h"
@@ -93,25 +93,45 @@ void LogSources::Add(std::unique_ptr<LogSource> pSource)
 
 void LogSources::InternalRemove(LogSource* pLogSource)
 {
-    auto description = pLogSource->GetDescription();
-    EraseElements(m_sources, {pLogSource});
+    // take the source out of m_sources while holding the lock, but abort and destroy it without the lock held.
+    std::unique_ptr<LogSource> removed;
+    {
+        std::lock_guard<std::mutex> lock(m_sources_mutex);
+        auto it = std::find_if(m_sources.begin(), m_sources.end(), [pLogSource](const auto& p) { return p.get() == pLogSource; });
+        if (it == m_sources.end())
+        {
+            return; // already removed
+        }
+        removed = std::move(*it);
+        m_sources.erase(it);
+    }
+
+    auto description = removed->GetDescription();
+    removed->Abort();
+    removed.reset();
     AddMessage(stringbuilder() << "Source '" << description << "' was removed.");
 }
 
 void LogSources::Remove(LogSource* pLogSource)
 {
-    m_sourcesScheduledToRemove.push_back(pLogSource);
+    {
+        std::lock_guard<std::mutex> lock(m_sourcesSchedule_mutex);
+        m_sourcesScheduledToRemove.push_back(pLogSource);
+    }
     Win32::SetEvent(m_updateEvent);
 }
 
 void LogSources::RemoveSources(std::function<bool(LogSource*)> predicate)
 {
-    std::lock_guard<std::mutex> lock(m_sourcesSchedule_mutex);
-    for (auto& pSource : m_sources)
     {
-        if (predicate(pSource.get()))
+        std::lock_guard<std::mutex> sourcesLock(m_sources_mutex);
+        std::lock_guard<std::mutex> scheduleLock(m_sourcesSchedule_mutex);
+        for (auto& pSource : m_sources)
         {
-            m_sourcesScheduledToRemove.push_back(pSource.get());
+            if (predicate(pSource.get()))
+            {
+                m_sourcesScheduledToRemove.push_back(pSource.get());
+            }
         }
     }
     Win32::SetEvent(m_updateEvent);
@@ -119,7 +139,7 @@ void LogSources::RemoveSources(std::function<bool(LogSource*)> predicate)
 
 void LogSources::CallSources(std::function<void(LogSource*)> predicate)
 {
-    std::lock_guard<std::mutex> lock(m_sourcesSchedule_mutex);
+    std::lock_guard<std::mutex> lock(m_sources_mutex);
     for (auto& pSource : m_sources)
     {
         predicate(pSource.get());
@@ -128,7 +148,7 @@ void LogSources::CallSources(std::function<void(LogSource*)> predicate)
 
 void LogSources::CallSources(std::function<void(const LogSource*)> predicate) const
 {
-    std::lock_guard<std::mutex> lock(m_sourcesSchedule_mutex);
+    std::lock_guard<std::mutex> lock(m_sources_mutex);
     for (const auto& pSource : m_sources)
     {
         predicate(pSource.get());
@@ -139,6 +159,7 @@ void LogSources::CallSources(std::function<void(const LogSource*)> predicate) co
 void LogSources::SetAutoNewLine(bool value)
 {
     m_autoNewLine = value;
+    std::lock_guard<std::mutex> lock(m_sources_mutex);
     for (auto& pSource : m_sources)
     {
         pSource->SetAutoNewLine(value);
@@ -177,7 +198,7 @@ void LogSources::ResetTimer()
     m_timer.Reset();
 }
 
-boost::signals2::connection LogSources::SubscribeToUpdate(UpdateSignal::slot_type slot)
+fusion::Connection LogSources::SubscribeToUpdate(UpdateSignal::slot_type slot)
 {
     return m_update.connect(slot);
 }
@@ -266,23 +287,27 @@ void LogSources::UpdateSources()
 
     if (m_end)
     {
-        for (auto const& pLogSource : m_sources)
+        std::vector<std::unique_ptr<LogSource>> sources;
+        {
+            std::lock_guard<std::mutex> lock(m_sources_mutex);
+            sources.swap(m_sources);
+        }
+        for (auto const& pLogSource : sources)
         {
             pLogSource->Abort();
         }
-        m_sources.clear();
         return;
     }
 
     for (auto pLogSource : sourcesToRemove)
     {
-        pLogSource->Abort();
         InternalRemove(pLogSource);
     }
 
     for (auto&& pLogSource : sourcesToAdd)
     {
         UpdateSettings(pLogSource);
+        std::lock_guard<std::mutex> lock(m_sources_mutex);
         m_sources.emplace_back(std::move(pLogSource));
     }
 
@@ -327,6 +352,12 @@ void LogSources::AddTerminateMessage(DWORD pid, HANDLE handle) const
     {
         terminateMessage += " with ";
         terminateMessage += FormatExitCode(exitCode);
+    }
+    auto commandLine = m_commandLines.Take(pid);
+    if (!commandLine.empty())
+    {
+        terminateMessage += ", command line: ";
+        terminateMessage += Str(commandLine).str();
     }
     terminateMessage += ">";
     m_loopback->Add(pid, processName, terminateMessage);
@@ -377,6 +408,10 @@ Lines LogSources::GetLines()
         if (IsRemoved(inputLine.pLogSource))
         {
             std::cerr << "'" << inputLine.message << "' ignored because source was removed\n";
+            if (inputLine.handle != nullptr)
+            {
+                Win32::Handle closeHandle(inputLine.handle); // the line owns the process handle, close it
+            }
             continue;
         }
         // let the logsource decide how to create processname
@@ -425,7 +460,7 @@ Lines LogSources::GetLines()
 DBWinReader* LogSources::AddDBWinReader(bool global)
 {
     assert(m_executor.IsExecutorThread());
-    auto pDbWinReader = std::make_unique<DBWinReader>(m_timer, m_linebuffer, global);
+    auto pDbWinReader = std::make_unique<DBWinReader>(m_timer, m_linebuffer, global, &m_commandLines);
     auto pResult = pDbWinReader.get();
     Add(std::move(pDbWinReader));
     return pResult;
@@ -460,6 +495,19 @@ ProcessReader* LogSources::AddProcessReader(const std::wstring& pathName, const 
     return pResult;
 }
 
+int LogSources::SendEnterToProcessReaders()
+{
+    int count = 0;
+    CallSources([&count](LogSource* pSource) {
+        auto pProcessReader = dynamic_cast<ProcessReader*>(pSource);
+        if (pProcessReader != nullptr && !pProcessReader->AtEnd() && pProcessReader->SendEnter())
+        {
+            ++count;
+        }
+    });
+    return count;
+}
+
 BinaryFileReader* LogSources::AddBinaryFileReader(const std::wstring& filename)
 {
     assert(m_executor.IsExecutorThread());
@@ -473,17 +521,30 @@ BinaryFileReader* LogSources::AddBinaryFileReader(const std::wstring& filename)
     return pResult;
 }
 
+static bool IsEmptyFile(const std::wstring& filename)
+{
+    std::error_code ec;
+    const std::filesystem::path path(filename);
+    return std::filesystem::is_regular_file(path, ec) && !ec && std::filesystem::file_size(path, ec) == 0 && !ec;
+}
+
 AnyFileReader* LogSources::AddAnyFileReader(const std::wstring& filename, bool keeptailing)
 {
     assert(m_executor.IsExecutorThread());
     auto filetype = IdentifyFile(filename);
-    if (filetype == FileType::Unknown)
+    const bool waitForContent = filetype == FileType::Unknown && keeptailing && IsEmptyFile(filename);
+    if (filetype == FileType::Unknown && !waitForContent)
     {
         AddMessage(stringbuilder() << "Unable to open '" << filename << "'\n");
         return nullptr;
     }
 
-    if (keeptailing)
+    if (waitForContent)
+    {
+        // the type of the file can not be identified yet, the reader does that when the first line is written
+        AddMessage(stringbuilder() << "Started tailing " << filename << ", the file is empty, waiting for content\n");
+    }
+    else if (keeptailing)
     {
         AddMessage(stringbuilder() << "Started tailing " << filename << " identified as '" << FileTypeToString(filetype) << "'\n");
     }

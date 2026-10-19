@@ -7,6 +7,8 @@
 #include "resource.h"
 #include "MainFrame.h"
 #include "FilterBar.h"
+#include "CobaltFusion/Str.h"
+#include "DebugViewppLib/Regex.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -190,10 +192,10 @@ bool CFilterBar::ValidateRegex() const
     std::wstring processed = PreprocessAndFilter(text);
     try
     {
-        std::wregex re(processed, std::regex::ECMAScript | std::regex::icase);
+        Regex re(Str(processed).str(), true); // same engine and flags as CLogView::RebuildQuickFilters
         return true;
     }
-    catch (const std::regex_error&)
+    catch (const RegexError&)
     {
         return false;
     }

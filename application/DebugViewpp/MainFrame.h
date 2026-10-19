@@ -534,11 +534,17 @@ public:
     void Load(HANDLE hFile);
     void Load(std::istream& file, const std::string& name, FILETIME fileTime);
     void SetSelectTabByName(const std::wstring& tabName);
+    void SetDelay(std::chrono::milliseconds delay);
     void CapturePipe(HANDLE hPipe);
     bool FindNext(const std::wstring& text);
     bool FindPrevious(const std::wstring& text);
     void OnQuickFilterChanged();
     void SyncFilterBarFromCurrentView();
+    // shows 'Searching', 'Found' or 'Not found' followed by the text in the status bar, immediately (a search blocks the user interface)
+    void SetSearchStatus(const wchar_t* state, const std::wstring& text);
+    UINT GetDpi() const { return m_dpi; }
+    // sends an Enter to the stdin of the processes that are being run by DebugView++ (#293), returns false if there are none
+    bool SendEnterToProcesses();
     void OnDropped(std::wstring uri);
 
     // Return the command which should be used to show the window, it is
@@ -578,6 +584,7 @@ private:
 
     int LogFontSizeFromPointSize(int fontSize);
     int LogFontSizeToPointSize(int logFontSize);
+    void OnDpiChanged(UINT dpiX, UINT dpiY, PRECT pRect);
 
     std::wstring GetSelectionInfoText(const std::wstring& label, const SelectionInfo& selection) const;
     SelectionInfo GetLogFileRange() const;
@@ -715,6 +722,9 @@ private:
     CDarkRebarSubclass m_rebarSubclass;
     std::array<std::wstring, 5> m_statusBarPaneText;
     std::array<bool, 5> m_statusBarPaneOwnerDraw{}; // reflete, par pane, le style SBT_OWNERDRAW deja applique
+    UINT m_dpi = Win32::DefaultDpi; // the DPI of the monitor the window is on, it changes when the window is moved to another monitor
+    std::wstring m_searchStatus;          // text of the default pane after a search, valid as long as the highlighted text is m_searchStatusHighlight
+    std::wstring m_searchStatusHighlight;
 
     LogFile m_logFile;
     std::unique_ptr<FileWriter> m_logWriter;
@@ -736,6 +746,7 @@ private:
     std::wstring m_applicationName;
     DBWinReader* m_pLocalReader = nullptr;
     DBWinReader* m_pGlobalReader = nullptr;
+    std::chrono::milliseconds m_delay{0}; // delay for the process calling OutputDebugString
     KernelReader* m_pKernelReader = nullptr;
     bool m_verboseKernelMessage = false;
     bool m_passthroughMode = false;
@@ -751,6 +762,7 @@ private:
     Win32::JobObject m_jobs;
     Win32::Handle m_httpMonitorHandle;
     std::deque<Lines> m_incomingMessages;
+    bool m_updateContinuationPending = false; // a follow-up of OnUpdate is scheduled, see OnUpdate
     int m_showCmd = SW_SHOWDEFAULT;
     std::string m_driverLocation = GetDebugviewDriverLocation();
 };

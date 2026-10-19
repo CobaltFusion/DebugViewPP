@@ -4,18 +4,18 @@
 // http://www.boost.org/LICENSE_1_0.txt)
 
 #include <algorithm>
-#include <map>
+#include <array>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <map>
 #include "version.h"
 #include <optional>
 #include <iostream>
 #include <format>
 #include <cstdio>
 
-#include <boost/optional.hpp>
-#include <boost/algorithm/string.hpp>
-#include <boost/property_tree/ptree.hpp>
-#include <boost/property_tree/xml_parser.hpp>
+#include "CobaltFusion/StringUtil.h"
 
 #include "CobaltFusion/AtlWinExt.h"
 #include "CobaltFusion/scope_guard.h"
@@ -32,6 +32,7 @@
 #include "DebugViewppLib/FileReader.h"
 #include "DebugViewppLib/FileIO.h"
 #include "DebugViewppLib/LogFilter.h"
+#include "DebugViewppLib/SessionConfig.h"
 
 #include "resource.h"
 #include "RunDlg.h"
@@ -59,7 +60,77 @@ using namespace std::chrono_literals;
 
 namespace {
 HMENU FindPopupContaining(HMENU menu, UINT commandId);
+
+struct ResourceData
+{
+    const char* pData;
+    DWORD size;
+};
+
+std::optional<ResourceData> GetResourceData(int resourceId)
+{
+    HRSRC hRes = FindResource(NULL, MAKEINTRESOURCE(resourceId), RT_RCDATA);
+    if (!hRes)
+    {
+        return std::nullopt;
+    }
+
+    HGLOBAL hLoadedRes = LoadResource(NULL, hRes);
+    if (!hLoadedRes)
+    {
+        return std::nullopt;
+    }
+
+    void* pLockedRes = LockResource(hLoadedRes);
+    if (!pLockedRes)
+    {
+        return std::nullopt;
+    }
+
+    return ResourceData{static_cast<const char*>(pLockedRes), SizeofResource(NULL, hRes)};
 }
+
+bool FileMatchesData(const std::string& path, const char* pData, DWORD size)
+{
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec) || ec)
+    {
+        return false;
+    }
+
+    const auto fileSize = std::filesystem::file_size(path, ec);
+    if (ec || fileSize != size)
+    {
+        return false;
+    }
+
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
+    {
+        return false;
+    }
+
+    std::array<char, 4096> buffer = {};
+    size_t offset = 0;
+    while (offset < size)
+    {
+        const size_t bytesToRead = std::min(buffer.size(), static_cast<size_t>(size - offset));
+        file.read(buffer.data(), static_cast<std::streamsize>(bytesToRead));
+        if (file.gcount() != static_cast<std::streamsize>(bytesToRead))
+        {
+            return false;
+        }
+        if (std::memcmp(buffer.data(), pData + offset, bytesToRead) != 0)
+        {
+            return false;
+        }
+        offset += bytesToRead;
+    }
+
+    return true;
+}
+
+} // namespace
 
 std::wstring GetPersonalPath()
 {
@@ -124,6 +195,7 @@ std::wstring FormatDuration(double seconds)
 
 BEGIN_MSG_MAP2(CMainFrame)
     MSG_WM_CREATE(OnCreate)
+    MSG_WM_DPICHANGED(OnDpiChanged)
     MSG_WM_CLOSE(OnClose)
     MSG_WM_QUERYENDSESSION(OnQueryEndSession)
     MSG_WM_ENDSESSION(OnEndSession)
@@ -218,7 +290,7 @@ LOGFONT& GetDefaultLogFont()
 CMainFrame::CMainFrame() :
     m_findDlg(*this),
     m_filterBar(*this),
-    m_tryGlobal(IsWindowsVistaOrGreater() && HasGlobalDBWinReaderRights()),
+    m_tryGlobal(ShouldAddGlobalDBWinReader()),
     m_logFileName(L"DebugView++.dblog"),
     m_txtFileName(L"Messages.dblog"),
     m_configFileName(L"DebugView++.dbconf"),
@@ -232,7 +304,6 @@ CMainFrame::CMainFrame() :
 
 CMainFrame::~CMainFrame()
 {
-    RemoveDriver();
 }
 
 void CMainFrame::SetLogging()
@@ -273,6 +344,7 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     // "saute" a sa position) si le dessin a deja commence a ce moment-la.
     LoadWindowPlacement();
 
+    m_dpi = Win32::GetDpiForWindow(*this);
     m_notifyIconData.cbSize = 0;
 
     HWND hWndCmdBar = m_cmdBar.Create(*this, rcDefault, nullptr, ATL_SIMPLE_CMDBAR_PANE_STYLE);
@@ -499,14 +571,34 @@ SelectionInfo CMainFrame::GetLogFileRange() const
         return SelectionInfo();
     }
 
-    return SelectionInfo(0, m_logFile.Count() - 1, m_logFile.Count());
+    return SelectionInfo(m_logFile.BeginIndex(), m_logFile.EndIndex() - 1, m_logFile.Count());
 }
 
 void CMainFrame::UpdateStatusBar()
 {
     auto isearch = GetView().GetHighlightText();
-    std::wstring search = wstringbuilder() << L"Searching: \"" << isearch << L"\"";
-    SetStatusBarPaneText(ID_DEFAULT_PANE, m_importing ? std::wstring(L"Importing icon set...") : isearch.empty() ? (m_pLocalReader != nullptr ? std::wstring(L"Ready") : std::wstring(L"Paused")) : search);
+    if (m_searchStatus.empty() || isearch != m_searchStatusHighlight)
+    {
+        // no search result to show, or the highlighted text was changed by something else
+        m_searchStatus.clear();
+        if (m_importing)
+        {
+            SetStatusBarPaneText(ID_DEFAULT_PANE, L"Importing icon set...");
+        }
+        else if (isearch.empty())
+        {
+            SetStatusBarPaneText(ID_DEFAULT_PANE, m_pLocalReader != nullptr ? L"Ready" : L"Paused");
+        }
+        else
+        {
+            std::wstring search = wstringbuilder() << L"Searching: \"" << isearch << L"\"";
+            SetStatusBarPaneText(ID_DEFAULT_PANE, search);
+        }
+    }
+    else
+    {
+        SetStatusBarPaneText(ID_DEFAULT_PANE, m_searchStatus);
+    }
     SetStatusBarPaneText(ID_SELECTION_PANE, GetSelectionInfoText(L"Selected", GetView().GetSelectedRange()));
     SetStatusBarPaneText(ID_VIEW_PANE, GetSelectionInfoText(L"View", GetView().GetViewRange()));
     SetStatusBarPaneText(ID_LOGFILE_PANE, GetSelectionInfoText(L"Log", GetLogFileRange()));
@@ -596,9 +688,16 @@ bool CMainFrame::OnUpdate()
     auto linesbucket = std::move(m_incomingMessages.front());
     m_incomingMessages.pop_front();
     ProcessLines(linesbucket);
-    if (!m_incomingMessages.empty())
+    // At most one follow-up may be scheduled. OnUpdate is also called by the throttle of the log sources, and every call that found more
+    // lines waiting would otherwise start another chain of follow-ups that never ends while lines keep coming. After a few seconds of
+    // heavy output the GUI thread would spend all its time in OnUpdate.
+    if (!m_incomingMessages.empty() && !m_updateContinuationPending)
     {
-        m_GuiExecutorClient->CallAfter(20ms, [this] { OnUpdate(); });
+        m_updateContinuationPending = true;
+        m_GuiExecutorClient->CallAfter(20ms, [this] {
+            m_updateContinuationPending = false;
+            OnUpdate();
+        });
     }
 
     return true;
@@ -649,13 +748,12 @@ void CMainFrame::OnContextMenu(HWND hWnd, CPoint pt)
 void CMainFrame::HandleDroppedFile(const std::wstring& file)
 {
     SetTitle(file);
-    using boost::algorithm::iequals;
     auto ext = std::filesystem::path(file).extension().wstring();
-    if (iequals(ext, L".exe"))
+    if (IEquals(ext, L".exe"))
     {
         Run(file);
     }
-    else if (iequals(ext, L".cmd") || iequals(ext, L".bat"))
+    else if (IEquals(ext, L".cmd") || IEquals(ext, L".bat"))
     {
         m_logSources.AddProcessReader(L"cmd.exe", wstringbuilder() << L"/Q /C \"" << file << "\"");
     }
@@ -797,14 +895,35 @@ const wchar_t* RegistryPath = L"Software\\Cobalt Fusion\\DebugView++";
 
 int CMainFrame::LogFontSizeFromPointSize(int fontSize)
 {
-    CDC dc(GetDC());
-    return -MulDiv(fontSize, GetDeviceCaps(dc, LOGPIXELSY), 72);
+    return -MulDiv(fontSize, static_cast<int>(m_dpi), 72);
 }
 
 int CMainFrame::LogFontSizeToPointSize(int logFontSize)
 {
-    CDC dc(GetDC());
-    return -MulDiv(logFontSize, 72, GetDeviceCaps(dc, LOGPIXELSY));
+    return -MulDiv(logFontSize, 72, static_cast<int>(m_dpi));
+}
+
+// The window was moved to a monitor with another scaling (or the scaling was changed). The size of everything that is not scaled
+// by the system has to be changed: the font (a font size is in points, so its height in pixels changes), the columns, and the
+// window itself to the size that the system suggests.
+void CMainFrame::OnDpiChanged(UINT dpiX, UINT /*dpiY*/, PRECT pRect)
+{
+    const UINT oldDpi = m_dpi;
+    m_dpi = dpiX;
+    if (oldDpi == m_dpi)
+    {
+        return;
+    }
+
+    SetWindowPos(nullptr, pRect->left, pRect->top, pRect->right - pRect->left, pRect->bottom - pRect->top, SWP_NOZORDER | SWP_NOACTIVATE);
+
+    m_logfont.lfHeight = Win32::ScaleBetweenDpi(m_logfont.lfHeight, oldDpi, m_dpi);
+    SetLogFont();
+    int views = GetViewCount();
+    for (int i = 0; i < views; ++i)
+    {
+        GetView(i).OnDpiChanged(oldDpi, m_dpi);
+    }
 }
 
 void CMainFrame::LoadWindowPlacement()
@@ -906,6 +1025,7 @@ bool CMainFrame::LoadSettings()
     SetTitle();
 
     m_hide = Win32::RegGetDWORDValue(reg, L"Hide", 0) != 0;
+    m_logFile.SetHistorySize(static_cast<int>(Win32::RegGetDWORDValue(reg, L"HistorySize", 0))); // 0 is unlimited
 
     auto fontName = Win32::RegGetStringValue(reg, L"FontName", L"").substr(0, LF_FACESIZE - 1);
     int fontSize = Win32::RegGetDWORDValue(reg, L"FontSize", 8);
@@ -985,6 +1105,7 @@ void CMainFrame::SaveSettings()
     reg.SetDWORDValue(L"AutoNewLine", static_cast<DWORD>(m_logSources.GetAutoNewLine()));
     reg.SetDWORDValue(L"AlwaysOnTop", static_cast<DWORD>(GetAlwaysOnTop()));
     reg.SetDWORDValue(L"Hide", static_cast<DWORD>(m_hide));
+    reg.SetDWORDValue(L"HistorySize", static_cast<DWORD>(m_logFile.GetHistorySize()));
 
     reg.SetStringValue(L"FontName", m_logfont.lfFaceName);
     reg.SetDWORDValue(L"FontSize", LogFontSizeToPointSize(m_logfont.lfHeight));
@@ -1017,10 +1138,18 @@ void CMainFrame::SaveSettings()
 ThemeOverride CMainFrame::LoadThemeOverride() const
 {
     DWORD raw = 0;
+    DWORD legacy = 0;
+    std::optional<std::uint32_t> stored;
+    std::optional<std::uint32_t> legacyDarkTheme; // written by v1.30, see ResolveStoredThemeOverride
     CRegKey reg;
     if (reg.Open(HKEY_CURRENT_USER, RegistryPath, KEY_READ) == ERROR_SUCCESS)
-        reg.QueryDWORDValue(L"DarkModeOverride", raw);
-    return ParseThemeOverride(raw);
+    {
+        if (reg.QueryDWORDValue(L"DarkModeOverride", raw) == ERROR_SUCCESS)
+            stored = raw;
+        if (reg.QueryDWORDValue(L"DarkTheme", legacy) == ERROR_SUCCESS)
+            legacyDarkTheme = legacy;
+    }
+    return ResolveStoredThemeOverride(stored, legacyDarkTheme);
 }
 
 void CMainFrame::SaveThemeOverride(ThemeOverride value)
@@ -1417,6 +1546,19 @@ void CMainFrame::SyncFilterBarFromCurrentView()
     }
 }
 
+bool CMainFrame::SendEnterToProcesses()
+{
+    return m_logSources.SendEnterToProcessReaders() > 0;
+}
+
+void CMainFrame::SetSearchStatus(const wchar_t* state, const std::wstring& text)
+{
+    m_searchStatus = wstringbuilder() << state << L": \"" << text << L"\"";
+    m_searchStatusHighlight = GetView().GetHighlightText();
+    SetStatusBarPaneText(ID_DEFAULT_PANE, m_searchStatus);
+    m_statusBar.UpdateWindow(); // a search blocks the message loop, so make sure it is painted now
+}
+
 void CMainFrame::AddFilterView()
 {
     ++m_filterNr;
@@ -1520,8 +1662,8 @@ void CMainFrame::SaveLogFile(const std::wstring& filename)
 
     std::ofstream fs;
     OpenLogFile(fs, filename);
-    int count = m_logFile.Count();
-    for (int i = 0; i < count; ++i)
+    int count = m_logFile.EndIndex();
+    for (int i = m_logFile.BeginIndex(); i < count; ++i)
     {
         auto msg = m_logFile[i];
         WriteLogFileMessage(fs, msg.time, msg.systemTime, msg.processId, msg.processName, msg.text);
@@ -1553,59 +1695,28 @@ void CMainFrame::SaveViewSelection(const std::wstring& filename)
     m_txtFileName = filename;
     UpdateStatusBar();
 }
-struct View
-{
-    int index;
-    std::string name;
-    bool clockTime;
-    bool processColors;
-    LogFilter filters;
-    boost::optional<boost::property_tree::ptree> columnsPt;
-};
-
-struct SourceInfoHelper
-{
-    SourceInfoHelper(int index, const std::wstring& description, SourceType::type sourceType) :
-        index(index),
-        sourceInfo(description, sourceType)
-    {
-    }
-
-    int index;
-    SourceInfo sourceInfo;
-};
-
 void CMainFrame::LoadConfiguration(const std::wstring& fileName)
 {
-    boost::property_tree::ptree pt;
-    boost::property_tree::read_xml(Str(fileName), pt, boost::property_tree::xml_parser::trim_whitespace);
-
-    auto autoNewline = pt.get<bool>("DebugViewPP.AutoNewline");
-    auto linkViews = pt.get<bool>("DebugViewPP.LinkViews");
-
-    auto viewsPt = pt.get_child("DebugViewPP.Views");
-    std::vector<View> views;
-    for (auto& item : viewsPt)
+    SessionConfig config;
+    try
     {
-        if (item.first == "View")
+        std::string message;
+        config = LoadSessionFile(std::filesystem::path(fileName), message);
+        if (!message.empty())
         {
-            View view;
-            auto& viewPt = item.second;
-            view.index = viewPt.get<int>("Index");
-            view.name = viewPt.get<std::string>("Name");
-            view.clockTime = viewPt.get<bool>("ClockTime");
-            view.processColors = viewPt.get<bool>("ProcessColors");
-            view.filters.messageFilters = MakeFilters(viewPt.get_child("MessageFilters"));
-            view.filters.processFilters = MakeFilters(viewPt.get_child("ProcessFilters"));
-            view.columnsPt = viewPt.get_child_optional("Columns");
-            views.push_back(view);
+            m_logSources.AddMessage(message);
         }
     }
-    std::sort(views.begin(), views.end(), [](const View& v1, const View& v2) { return v1.index < v2.index; });
+    catch (const std::exception& ex)
+    {
+        MessageBox(WStr(std::string(ex.what())), L"Load View Configuration", MB_ICONERROR | MB_OK);
+        return;
+    }
 
-    m_logSources.SetAutoNewLine(autoNewline);
-    m_linkViews = linkViews;
+    m_logSources.SetAutoNewLine(config.autoNewline);
+    m_linkViews = config.linkViews;
 
+    const auto& views = config.views;
     for (int i = 0; i < static_cast<int>(views.size()); ++i)
     {
         if (i >= GetViewCount())
@@ -1620,47 +1731,29 @@ void CMainFrame::LoadConfiguration(const std::wstring& fileName)
         auto& logView = GetView(i);
         logView.SetClockTime(views[i].clockTime);
         logView.SetViewProcessColors(views[i].processColors);
-        if (views[i].columnsPt)
+        if (views[i].columns)
         {
-            logView.ReadColumns(*(views[i].columnsPt));
+            logView.ReadColumns(*views[i].columns);
         }
     }
 
+    // a file without views leaves the views as they are
     int i = GetViewCount();
     auto size = static_cast<int>(views.size());
-    while (i > size)
+    while (i > size && size > 0)
     {
         --i;
         CloseView(i);
     }
 
     std::vector<SourceInfo> sourceInfos;
-    auto sourcesPt = pt.get_child_optional("DebugViewPP.Sources");
-    if (sourcesPt)
+    for (const auto& source : config.sources)
     {
-        std::vector<SourceInfoHelper> sources;
-        for (const auto& item : *sourcesPt)
-        {
-            if (item.first == "Source")
-            {
-                auto& sourcePt = item.second;
-                int index = sourcePt.get<int>("Index");
-                SourceType::type type = StringToSourceType(sourcePt.get<std::string>("SourceType"));
-                std::wstring description = WStr(sourcePt.get<std::string>("Description"));
-                SourceInfoHelper helper(index, description, type);
-                helper.sourceInfo.address = WStr(sourcePt.get<std::string>("Address")).str();
-                helper.sourceInfo.port = sourcePt.get<int>("Port");
-                helper.sourceInfo.enabled = sourcePt.get<bool>("Enabled");
-                sources.push_back(helper);
-            }
-        }
-
-        std::sort(sources.begin(), sources.end(), [](const SourceInfoHelper& si1, const SourceInfoHelper& si2) { return si1.index < si2.index; });
-
-        for (const auto& helper : sources)
-        {
-            sourceInfos.push_back(helper.sourceInfo);
-        }
+        SourceInfo sourceInfo(WStr(source.description), source.type);
+        sourceInfo.address = WStr(source.address).str();
+        sourceInfo.port = source.port;
+        sourceInfo.enabled = source.enabled;
+        sourceInfos.push_back(sourceInfo);
     }
     UpdateLogSources(sourceInfos);
     m_sourceInfos = sourceInfos;
@@ -1668,49 +1761,42 @@ void CMainFrame::LoadConfiguration(const std::wstring& fileName)
 
 void CMainFrame::SaveConfiguration(const std::wstring& fileName)
 {
-#if BOOST_VERSION < 105600
-    boost::property_tree::xml_writer_settings<char> settings('\t', 1);
-#else
-    boost::property_tree::xml_writer_settings<std::string> settings('\t', 1);
-#endif
-
-    boost::property_tree::ptree mainPt;
-    mainPt.put("AutoNewline", m_logSources.GetAutoNewLine());
-    mainPt.put("LinkViews", m_linkViews);
+    SessionConfig config;
+    config.autoNewline = m_logSources.GetAutoNewLine();
+    config.linkViews = m_linkViews;
 
     int views = GetViewCount();
     for (int i = 0; i < views; ++i)
     {
         auto& logView = GetView(i);
-        auto filters = logView.GetFilters();
-        boost::property_tree::ptree viewPt;
-        viewPt.put("Index", i);
-        viewPt.put("Name", Str(logView.GetName()).str());
-        viewPt.put("ClockTime", logView.GetClockTime());
-        viewPt.put("ProcessColors", logView.GetViewProcessColors());
-        viewPt.put_child("MessageFilters", MakePTree(filters.messageFilters));
-        viewPt.put_child("ProcessFilters", MakePTree(filters.processFilters));
-        viewPt.put_child("Columns", MakePTree(logView.GetColumns()));
-        mainPt.add_child("Views.View", viewPt);
+        ViewConfig view;
+        view.name = Str(logView.GetName()).str();
+        view.clockTime = logView.GetClockTime();
+        view.processColors = logView.GetViewProcessColors();
+        view.filters = logView.GetFilters();
+        view.columns = MakeColumnConfigs(logView.GetColumns());
+        config.views.push_back(std::move(view));
     }
 
-    for (int i = 0; i < static_cast<int>(m_sourceInfos.size()); ++i)
+    for (const auto& sourceInfo : m_sourceInfos)
     {
-        const auto& sourceInfo = m_sourceInfos[i];
-        boost::property_tree::ptree sourcePt;
-        sourcePt.put("Index", i);
-        sourcePt.put("Enabled", sourceInfo.enabled);
-        sourcePt.put("Description", Str(sourceInfo.description).str());
-        sourcePt.put("SourceType", SourceTypeToString(sourceInfo.type));
-        sourcePt.put("Address", Str(sourceInfo.address).str());
-        sourcePt.put("Port", sourceInfo.port);
-        mainPt.add_child("Sources.Source", sourcePt);
+        SourceConfig source;
+        source.enabled = sourceInfo.enabled;
+        source.description = Str(sourceInfo.description).str();
+        source.type = sourceInfo.type;
+        source.address = Str(sourceInfo.address).str();
+        source.port = sourceInfo.port;
+        config.sources.push_back(std::move(source));
     }
 
-    boost::property_tree::ptree pt;
-    pt.add_child("DebugViewPP", mainPt);
-
-    boost::property_tree::write_xml(Str(fileName), pt, std::locale(), settings);
+    try
+    {
+        SaveSessionFile(std::filesystem::path(fileName), config);
+    }
+    catch (const std::exception& ex)
+    {
+        MessageBox(WStr(std::string(ex.what())), L"Save View Configuration", MB_ICONERROR | MB_OK);
+    }
 }
 
 void CMainFrame::OnFileOpen(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
@@ -1778,6 +1864,20 @@ void CMainFrame::Load(std::istream& file, const std::string& name, FILETIME file
     while (ReadLogFileMessage(file, line))
     {
         AddMessage(Message(line.time, line.systemTime, line.pid, line.processName, line.message));
+    }
+}
+
+// Delays every process that calls OutputDebugString() by the given time, see DBWinReader::SetDelay
+void CMainFrame::SetDelay(std::chrono::milliseconds delay)
+{
+    m_delay = delay;
+    if (m_pLocalReader != nullptr)
+    {
+        m_pLocalReader->SetDelay(delay);
+    }
+    if (m_pGlobalReader != nullptr)
+    {
+        m_pGlobalReader->SetDelay(delay);
     }
 }
 
@@ -2253,6 +2353,7 @@ void CMainFrame::Resume()
         try
         {
             m_pLocalReader = m_logSources.AddDBWinReader(false);
+            m_pLocalReader->SetDelay(m_delay);
         }
         catch (std::exception&)
         {
@@ -2269,6 +2370,7 @@ void CMainFrame::Resume()
         try
         {
             m_pGlobalReader = m_logSources.AddDBWinReader(true);
+            m_pGlobalReader->SetDelay(m_delay);
         }
         catch (std::exception&)
         {
@@ -2414,39 +2516,49 @@ void CMainFrame::OnLogGlobal(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl
 
 void CMainFrame::WriteDriverFromResource()
 {
-    if (std::filesystem::exists(m_driverLocation))
+    const auto resourceData = GetResourceData(IDR_DBGV_DRIVER);
+    if (!resourceData)
+    {
+        m_logSources.AddMessage("Unable to access embedded kernel messages driver");
+        return;
+    }
+
+    if (FileMatchesData(m_driverLocation, resourceData->pData, resourceData->size))
     {
         return;
     }
-    HRSRC hRes = FindResource(NULL, MAKEINTRESOURCE(IDR_DBGV_DRIVER), RT_RCDATA);
-    if (hRes)
+
+    std::error_code ec;
+    if (std::filesystem::exists(m_driverLocation, ec) && !ec)
     {
-        HGLOBAL hLoadedRes = LoadResource(NULL, hRes);
-        if (hLoadedRes)
-        {
-            DWORD dwSize = SizeofResource(NULL, hRes);
-            void* pLockedRes = LockResource(hLoadedRes);
-            if (pLockedRes)
-            {
-                std::cout << "Write " << m_driverLocation << "\n";
-                std::ofstream outFile(m_driverLocation.c_str(), std::ios::binary);
-                outFile.write(static_cast<const char*>(pLockedRes), dwSize);
-                outFile.close();
-            }
-        }
+        std::cout << "Existing kernel messages driver differs from embedded resource, replacing " << m_driverLocation << "\n";
+        UninstallKernelMessagesDriver();
+        RemoveDriver();
     }
 
-    if (!std::filesystem::exists(m_driverLocation))
+    std::cout << "Write " << m_driverLocation << "\n";
+    std::ofstream outFile(m_driverLocation.c_str(), std::ios::binary | std::ios::trunc);
+    if (outFile)
     {
-        std::cout << "Could not write to " << m_driverLocation << "\n";
+        outFile.write(resourceData->pData, resourceData->size);
+        outFile.close();
+    }
+
+    if (!FileMatchesData(m_driverLocation, resourceData->pData, resourceData->size))
+    {
+        std::cout << "Could not write embedded kernel messages driver to " << m_driverLocation << "\n";
         m_logSources.AddMessage("Unable to access kernel messages driver");
     }
 }
 
 void CMainFrame::RemoveDriver()
 {
-    // can fail silently
-    std::remove(m_driverLocation.c_str());
+    std::error_code ec;
+    std::filesystem::remove(m_driverLocation, ec);
+    if (ec)
+    {
+        std::cout << "Could not delete " << m_driverLocation << ", error=" << ec.value() << "\n";
+    }
 }
 
 void CMainFrame::OnLogKernel(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
@@ -2462,7 +2574,6 @@ void CMainFrame::OnLogKernel(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl
     {
         m_logSources.Remove(m_pKernelReader);
         m_pKernelReader = nullptr;
-        RemoveDriver();
     }
     UpdateTitle();
 }
@@ -2554,12 +2665,15 @@ void CMainFrame::OnViewDuplicate(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wn
         return;
     }
 
-    AddFilterView(dlg.GetName(), dlg.GetFilters());
-
-    // auto &view = GetView();
-    // auto newLogView = std::make_shared<CLogView>(view);        // no copy constructor available
-    // newLogView->SetName(view.GetName() + L" (copy)");
-    // AddFilterView(newLogView);
+    // The new view has to show the lines of the log buffer that match its filters. Filtering the log buffer takes time, if the
+    // filters are not changed in the dialog the lines of the view that is copied are used (#284).
+    auto& source = GetView();
+    auto copy = std::make_shared<CLogView>(dlg.GetName(), *this, m_logFile, dlg.GetFilters());
+    if (SameDefinition(dlg.GetFilters(), source.GetFilters()))
+    {
+        copy->CopyLinesFrom(source);
+    }
+    AddFilterView(copy);
 
     SaveSettings();
 }
@@ -2723,9 +2837,9 @@ void CMainFrame::AddMessage(const Message& message)
         return;
     }
 
-    int beginIndex = m_logFile.BeginIndex();
     int index = m_logFile.EndIndex();
     m_logFile.Add(message);
+    int beginIndex = m_logFile.BeginIndex(); // the first message that is still available, adding a message can remove old ones (history size)
     int views = GetViewCount();
     for (int i = 0; i < views; ++i)
     {

@@ -5,13 +5,16 @@
 
 #pragma once
 
+#include <atomic>
 #include <memory>
-#include <boost/signals2.hpp>
+#include <mutex>
+#include "CobaltFusion/Signal.h"
 #include "Win32/Win32Lib.h"
 #include "DebugviewppLib/LogSource.h"
 #include "DebugviewppLib/VectorLineBuffer.h"
 #include "CobaltFusion/ExecutorClient.h"
 #include "DebugviewppLib/NewlineFilter.h"
+#include "DebugviewppLib/ProcessInfo.h"
 #include "DebugviewppLib/ProcessMonitor.h"
 #include "CobaltFusion/Throttle.h"
 
@@ -52,7 +55,7 @@ void EraseElements(std::vector<std::unique_ptr<T>>& v, const std::vector<T*>& e)
 class LogSources
 {
 public:
-    using UpdateSignal = boost::signals2::signal<bool()>;
+    using UpdateSignal = fusion::Signal<bool()>;
 
     LogSources(IExecutor& executor, bool startListening = true);
     virtual ~LogSources();
@@ -76,6 +79,8 @@ public:
     DBWinReader* AddDBWinReader(bool global);
     KernelReader* AddKernelReader();
     ProcessReader* AddProcessReader(const std::wstring& pathName, const std::wstring& args);
+    // sends an Enter to the stdin of all processes started by a ProcessReader that are still running, returns the number of processes
+    int SendEnterToProcessReaders();
     BinaryFileReader* AddBinaryFileReader(const std::wstring& filename);
     AnyFileReader* AddAnyFileReader(const std::wstring& filename, bool keeptailing);
     DbgviewReader* AddDbgviewReader(const std::string& hostname);
@@ -84,7 +89,7 @@ public:
     TestSource* AddTestSource(); // for unittesting
     void AddMessage(const std::string& message);
     void AddMessage(DWORD pid, const std::string& processName, const std::string& message);
-    boost::signals2::connection SubscribeToUpdate(UpdateSignal::slot_type slot);
+    fusion::Connection SubscribeToUpdate(UpdateSignal::slot_type slot);
 
 private:
     void UpdateSources();
@@ -96,18 +101,17 @@ private:
     void AddTerminateMessage(DWORD pid, HANDLE handle) const;
 
     mutable std::mutex m_sources_mutex;                // protects access to m_sources
-    std::vector<std::unique_ptr<LogSource>> m_sources; // owned by the thread that calls Listen(), nobody else is allowed to read/write it.
 
     mutable std::mutex m_sourcesSchedule_mutex; // protects access to m_sourcesSchedule* vectors
-    std::vector<std::unique_ptr<LogSource>> m_sourcesScheduleToAdd;
     std::vector<LogSource*> m_sourcesScheduledToRemove;
 
-    bool m_autoNewLine = true;
+    std::atomic<bool> m_autoNewLine = true;
     bool m_processPrefix = false;
     Win32::Handle m_updateEvent;
-    bool m_end = false;
+    std::atomic<bool> m_end = false;
     LineBuffer m_linebuffer;
     PidMap m_pidMap;
+    mutable ProcessCommandLines m_commandLines; // written by the DBWinReader(s), taken when a process terminates
     ProcessMonitor m_processMonitor;
     NewlineFilter m_newlineFilter;
 
@@ -118,6 +122,11 @@ private:
     IExecutor& m_executor;
     UpdateSignal m_update;
     Throttle m_throttledUpdate;
+
+    // The sources use m_linebuffer, m_timer and m_loopback (also while they are destroyed, PolledLogSource flushes its pending
+    // lines), so they must be declared after those to be destroyed before them.
+    std::vector<std::unique_ptr<LogSource>> m_sources; // only the thread that calls Listen() modifies it (with m_sources_mutex held), other threads may only read it with m_sources_mutex held.
+    std::vector<std::unique_ptr<LogSource>> m_sourcesScheduleToAdd; // protected by m_sourcesSchedule_mutex
 
     // make sure this thread is last to initialize
     ActiveExecutorClient m_listenThread;

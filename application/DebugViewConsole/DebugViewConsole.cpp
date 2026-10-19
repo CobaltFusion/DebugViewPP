@@ -9,8 +9,9 @@
 #include <vector>
 #include <memory>
 #include <algorithm>
-#include <boost/asio.hpp>
+
 #include "Win32/Utilities.h"
+#include "Win32/TcpStream.h"
 #include "CobaltFusion/scope_guard.h"
 #include "CobaltFusion/Str.h"
 #include "CobaltFusion/ExecutorClient.h"
@@ -122,8 +123,18 @@ void LogMessages(Settings settings)
     LogSources logsources(executor);
     executor.Call([&] {
         logsources.AddDBWinReader(false);
-        if (IsWindowsVistaOrGreater() && HasGlobalDBWinReaderRights())
-            logsources.AddDBWinReader(true);
+        if (ShouldAddGlobalDBWinReader())
+        {
+            try
+            {
+                logsources.AddDBWinReader(true);
+            }
+            catch (const std::exception& e)
+            {
+                // the messages of other sessions are not available, but the messages of this session still can be logged
+                std::cerr << "Unable to capture Global Win32 messages: " << e.what() << "\n";
+            }
+        }
         logsources.SetAutoNewLine(settings.autonewline);
     });
 
@@ -333,22 +344,10 @@ try
 
     if (args.at("-u").asBool())
     {
-        std::string msg = argv[2];
+        std::string msg = argc > 2 ? argv[2] : "DebugViewConsole UDP test message"; // -u itself has no argument
         msg += "\n";
         std::cout << "Broadcast to 255.255.255.255 on UDP port 2020, message: " << msg;
-        using namespace boost::asio::ip;
-        boost::asio::io_service io_service;
-        udp::resolver resolver(io_service);
-        udp::resolver::query query(udp::v4(), "255.255.255.255", "2020");
-        udp::endpoint receiver_endpoint = *resolver.resolve(query);
-        udp::socket socket(io_service);
-        socket.open(udp::v4());
-
-        // enable broadcast
-        boost::asio::socket_base::broadcast option(true);
-        socket.set_option(option);
-
-        socket.send_to(boost::asio::buffer(msg), receiver_endpoint);
+        fusion::Win32::SendBroadcast(2020, msg);
         std::cout << "Done." << std::endl;
         return 0;
     }
@@ -357,6 +356,25 @@ try
     {
         std::cout << "Neither output to logfile or console was specified, nothing to do...\n";
         return 1;
+    }
+
+    // Without the debug privilege OpenProcess() can fail for processes of other accounts (services for example), the name
+    // of such a process is not available then, it is shown as <system>. The privilege is available when running as administrator (#412).
+    bool hasDebugPrivilege = false;
+    try
+    {
+        hasDebugPrivilege = fusion::Win32::SetPrivilege(SE_DEBUG_NAME, true);
+    }
+    catch (const std::exception& e)
+    {
+        if (settings.verbose)
+        {
+            std::cout << "Unable to enable the debug privilege: " << e.what() << "\n";
+        }
+    }
+    if (settings.verbose && !hasDebugPrivilege)
+    {
+        std::cout << "The debug privilege is not available (run as administrator), the process names of some processes (of other accounts) may not be available.\n";
     }
 
     std::cout << "Listening for OutputDebugString messages..." << std::endl;

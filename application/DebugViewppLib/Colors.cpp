@@ -21,6 +21,7 @@ extern const COLORREF Auto = 0x80808080;
 // thread d'écoute de LogSources) — ne pas y accéder depuis un thread d'arrière-plan sans
 // ajouter une synchronisation.
 static ThemePalette s_current;
+static ThemeKind s_kind = ThemeKind::Light;
 
 SystemColors ReadSystemColors()
 {
@@ -39,6 +40,7 @@ SystemColors ReadSystemColors()
 void Refresh(ThemeKind kind)
 {
     // Unique point de construction de la palette
+    s_kind = kind;
     s_current = BuildThemePalette(kind, ReadSystemColors());
 }
 
@@ -68,6 +70,34 @@ COLORREF ContrastingText(COLORREF background)
 {
     int luma = (GetRValue(background) * 299 + GetGValue(background) * 587 + GetBValue(background) * 114) / 1000;
     return luma >= 128 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+}
+
+static bool IsDarkPalette()
+{
+    return s_kind == ThemeKind::Dark; // not HighContrast: its colors are the system ones and must not be adapted
+}
+
+COLORREF Adapt(COLORREF color)
+{
+    if (!IsDarkPalette())
+    {
+        return color;
+    }
+
+    // the colors are light, make them dark but keep the hue
+    constexpr int percentage = 40;
+    return RGB(GetRValue(color) * percentage / 100, GetGValue(color) * percentage / 100, GetBValue(color) * percentage / 100);
+}
+
+COLORREF TextOn(COLORREF background)
+{
+    if (!IsDarkPalette())
+    {
+        return Text();
+    }
+
+    const int brightness = (GetRValue(background) * 299 + GetGValue(background) * 587 + GetBValue(background) * 114) / 1000;
+    return brightness > 140 ? RGB(0, 0, 0) : RGB(240, 240, 240);
 }
 
 } // namespace Colors

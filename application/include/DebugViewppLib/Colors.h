@@ -36,6 +36,14 @@ COLORREF Separator();
 // etre apparie a l'avance avec une couleur de texte fixe du theme courant.
 COLORREF ContrastingText(COLORREF background);
 
+// The color a color that was picked for a light background (random process colors, colors for matches) should have in the theme:
+// unchanged for a light theme, darkened (same hue) for a dark theme.
+COLORREF Adapt(COLORREF color);
+
+// The text color to use on the background color: the normal text color in a light theme (the background colors are light),
+// black on a light and white on a dark background in a dark theme.
+COLORREF TextOn(COLORREF background);
+
 // Appel par ThemeManager — relit les couleurs système et construit la palette
 void Refresh(ThemeKind kind);
 

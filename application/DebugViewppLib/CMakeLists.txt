@@ -4,6 +4,7 @@ add_library(${PROJECT_NAME}
     AnyFileReader.cpp
     BinaryFileReader.cpp
     Colors.cpp
+    ConfigFile.cpp
     Conversions.cpp
     CTimelineView.cpp
     DbgviewReader.cpp
@@ -15,8 +16,10 @@ add_library(${PROJECT_NAME}
     FileReader.cpp
     FileWriter.cpp
     Filter.cpp
+    FilterJson.cpp
     FilterType.cpp
     KernelReader.cpp
+    LegacyConfig.cpp
     Line.cpp
     LineBuffer.cpp
     LogFile.cpp
@@ -31,6 +34,8 @@ add_library(${PROJECT_NAME}
     ProcessInfo.cpp
     ProcessMonitor.cpp
     ProcessReader.cpp
+    Regex.cpp
+    SessionConfig.cpp
     SocketReader.cpp
     SourceType.cpp
     TestSource.cpp
@@ -48,11 +53,14 @@ PRIVATE
     project::definitions
     project::compile_features
     project::compile_options
-    nuget::boost
     nuget::wtl
     dv::cobaltfusion
     dv::win32
     LibArchive::LibArchive
+    dv::json
+    dv::pcre2
+    dv::pugixml
+    winmm
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE LIBARCHIVE_STATIC)

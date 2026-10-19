@@ -37,6 +37,7 @@ add_executable(Debugviewpp
     DarkModeCompatibility.cpp
     ThemeManager.cpp
     DebugView++.rc
+    DebugView++.manifest
  )
 
 target_link_libraries(Debugviewpp
@@ -45,7 +46,6 @@ PRIVATE
     project::compile_features
     project::compile_options
     project::gui_link_options
-    nuget::boost
     nuget::wtl
     dv::cobaltfusion
     dv::tabbingframework
