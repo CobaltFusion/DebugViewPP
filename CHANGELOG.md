@@ -1,6 +1,15 @@
 # DebugView++ — Notes de version
 
-## v1.24.0.0 — 2026-10-16
+## v1.31.8.0 — 2026-10-16
+
+### Fusion avec la 1.30 du remote
+
+- Fusion avec la v1.30 du dépôt amont (remote) ; ses notes sont reprises plus bas, des entrées **v1.31.0.0** à **v1.21.0.0**.
+- L'ancienne valeur de registre `DarkTheme` (thème sombre simple de la v1.22 amont) est migrée vers le nouveau réglage de thème.
+- Le Quick Filter utilise PCRE2 comme les filtres : un motif valide en ECMAScript mais pas en PCRE2 est affiché comme invalide.
+- Boost.Test est remplacé par GoogleTest.
+- La copie d'une vue conserve le Quick Filter.
+- La barre d'état affiche le panneau « Log ».
 
 ### Jeux d'icônes de la barre d'outils
 
@@ -29,7 +38,7 @@
 
 - libarchive 3.8.9 est fournie par vcpkg (manifeste `vcpkg.json`, triplet `x64-windows-static`). Le `CMakeLists.txt` choisit lui-même le toolchain vcpkg ; voir la section Build de `CLAUDE.md`. Le premier configure compile zlib, liblzma et libarchive (environ 5 minutes).
 
-## v1.23.1.0 — 2026-10-09
+## v1.31.7.0 — 2026-10-09
 
 ### Instance unique
 
@@ -75,7 +84,7 @@
 
 - Le changelog est désormais disponible en anglais ; la boîte **What's New** affiche automatiquement la version française ou anglaise selon la langue d'affichage Windows de l'utilisateur.
 
-## v1.23.0.0 — 2026-09-11
+## v1.31.6.0 — 2026-09-11
 
 ### Thème sombre — Phase 2 (ReBar et boutons)
 
@@ -98,7 +107,7 @@
 - **Correctif** : les légendes **"Find: "/"Filter: "** du bandeau ReBar gardaient un fond blanc résiduel en thème sombre — leur fond de légende était figé au moment de leur création (avant le premier rafraîchissement de thème) et n'était pas mis à jour rétroactivement par le changement de couleur global du contrôle.
 - Respecte toujours le mode **Contraste élevé** de Windows, y compris lors d'une bascule à chaud pendant l'exécution.
 
-## v1.22.0.0 — 2026-09-10
+## v1.31.5.0 — 2026-09-10
 
 ### Thème sombre
 
@@ -110,7 +119,7 @@
 - Respecte le mode **Contraste élevé** de Windows : celui-ci prend toujours le pas sur le thème choisi.
 - Les couleurs personnalisées par processus (Process Colors) ne sont pas affectées par le changement de thème.
 
-## v1.21.3.0 — 2026-09-09
+## v1.31.4.0 — 2026-09-09
 
 ### Boîte "What's New" — Corrections d'affichage et d'ergonomie
 
@@ -123,7 +132,7 @@
 
 ---
 
-## v1.21.2.0 — 2026-09-08
+## v1.31.3.0 — 2026-09-08
 
 ### Boîte "What's New" — Notes de version intégrées
 
@@ -135,7 +144,7 @@
 
 ---
 
-## v1.21.1.0 — 2026-09-08
+## v1.31.2.0 — 2026-09-08
 
 ### Barre d'outils : contrôle de la capture
 
@@ -152,7 +161,7 @@ Deux nouveaux boutons ajoutés avant le bouton AutoScroll :
 
 ---
 
-## v1.21.0.0 — 2026-09-07
+## v1.31.1.0 — 2026-09-07
 
 ### Barre de filtrage rapide (FilterBar)
 
@@ -192,7 +201,87 @@ Nouvelle barre permanente « Filter: » dans la barre d'outils, à côté de la 
 
 ### Numéro de version dans la barre de titre
 
-Le numéro de version s'affiche dans le titre de la fenêtre (ex. `DebugView++ v1.21.1.0`) pour confirmer qu'un build est à jour.
+Le numéro de version s'affiche dans le titre de la fenêtre (ex. `DebugView++ v1.31.2.0`) pour confirmer qu'un build est à jour.
+
+---
+
+## v1.31.0.0 — non publiée
+
+### Nouveautés
+
+- **Filtres PCRE2** : les expressions régulières des filtres utilisent PCRE2 au lieu de `std::regex`. Le lookbehind fonctionne : `(?<=id=)\d+` ne surligne que le nombre après `id=` (corrige #411), de même que le lookahead, les groupes nommés et les quantificateurs possessifs.
+- Le filtrage est environ 3 fois plus rapide (150000 lignes en 60 ms au lieu de 200 ms).
+- Un motif qui fait du backtracking sans fin ne fige plus la fenêtre : il compte comme « pas de correspondance ».
+- Les motifs s'écrivent comme avant, sauf les rares différences entre les deux syntaxes. Un motif invalide est signalé à l'appui sur OK dans la boîte de filtre, avec la position du problème ; syntaxe PCRE2 : https://www.pcre.org/current/doc/html/pcre2syntax.html
+- Le surlignage des filtres Token est insensible à la casse, comme le filtre lui-même.
+- Le Quick Filter de cette branche utilise le même moteur PCRE2 que les filtres.
+
+### Correctifs
+
+- **Correctif** : après « Reset View to this line », l'horodatage relatif (colonne Time quand elle n'affiche pas l'heure) est relatif à cette ligne et repart à 0.000000 (corrige #282).
+
+## v1.30.0.0 — 2026-10-18
+
+### Nouveautés
+
+- La configuration (`.dbconf`) et les fichiers de filtres sont enregistrés en JSON. Les fichiers des anciennes versions (XML) sont toujours lus : ils sont convertis au chargement et l'ancien fichier est conservé en `.archived`.
+
+### Correctifs
+
+- **Correctif** : la fenêtre se figeait à la réception d'un gros volume de messages de debug (2 millions de lignes prenaient 30 secondes) ; elle répond maintenant immédiatement.
+- **Correctif** : `DebugViewConsole -u` plantait ; il envoie maintenant un message de test par défaut.
+
+### Compilation
+
+- boost n'est plus utilisé : la compilation ne le télécharge plus et les tests unitaires utilisent GoogleTest (récupéré par CMake à la configuration).
+- Les releases se font avec `utils/release.py` (build propre, tag git, zip et release GitHub) ; voir le début du script.
+
+## v1.22.0.0 — 2026-10-18
+
+### Nouveautés
+
+- Le message complet s'affiche dans une info-bulle au survol de la colonne Message (corrige #372).
+- Les changements de filtres d'une vue s'annulent avec Ctrl+Z et se rétablissent avec Ctrl+Y (ou Ctrl+Shift+Z) quand le log a le focus, aussi dans le menu View : ajout d'un filtre avec Ctrl+E, Ctrl+I, Ctrl+H, Ctrl+K, exclusion de lignes, ajout de filtres de processus et boîte de filtre (corrige #278).
+- **Thème sombre** (entrée simple **Options > Dark Theme**) pour le log : fond, texte, sélection et couleurs de correspondance sombres, en-tête et barres de défilement sombres, barre de titre sombre ; mémorisé entre les sessions. Le menu, la barre d'outils et la barre d'état restaient dessinés par Windows (corrige #368).
+- **Note** : cette entrée simple est remplacée dans cette branche par le thème complet Auto/Dark/Light des versions 1.31.1.0 à 1.31.8.0 (menus, barre d'outils, barre d'état, onglets...) ; l'ancienne valeur de registre `DarkTheme` est migrée vers le nouveau réglage de thème.
+- DebugView++ est sensible au DPI par moniteur (per-monitor DPI aware) : sur un moniteur avec mise à l'échelle (125 %, 150 %...), la fenêtre n'est plus étirée (floue) par Windows ; la police et les colonnes sont mises à l'échelle, et de nouveau quand la fenêtre change de moniteur (corrige #321). Les icônes de la barre d'outils ne sont pas encore mises à l'échelle.
+- Appuyer sur Entrée dans la vue de logs envoie un Entrée au stdin des processus lancés par DebugView++ (fichiers batch avec `pause`, programmes qui attendent Entrée) (corrige #293).
+- La ligne de commande d'un processus est écrite dans le log avec son message « has terminated » (corrige #401) ; nécessite Windows 8.1 ou plus récent.
+- Documentation : `doc/views.md` (Views, filters and the log buffer) explique ce qu'est une vue, comment les filtres s'appliquent aux vues (et non au buffer en mémoire), et comment fonctionnent reset view, reset to line et clear view (corrige #316).
+
+### Correctifs
+
+- **Correctif** : déposer un fichier vide sur la fenêtre n'échoue plus ; il est suivi (tail) jusqu'à ce que du contenu apparaisse.
+- **Correctif** : Copy View est plus rapide pour un gros log : quand les filtres ne sont pas modifiés dans la boîte, les lignes de la vue sont copiées au lieu de refiltrer tout le buffer (corrige #284).
+- **Correctif** : la taille de l'historique (Log, History...) fonctionne : les plus anciens messages sont supprimés par blocs de 400 au-delà, et le réglage est mémorisé entre les sessions (corrige #409).
+- **Correctif** : la largeur et l'ordre des colonnes modifiés par l'utilisateur sont enregistrés dans le dbconf (et dans les réglages) et conservés quand des colonnes sont affichées ou masquées (corrige #346).
+- **Correctif** : DebugViewConsole (et DebugView++) peut s'exécuter comme service Windows : en session 0 le `DBWIN_BUFFER` global est identique au local, donc aucun second lecteur n'est créé (corrige #349).
+- **Correctif** : la barre d'état affiche « Searching », « Found » ou « Not found » pour le texte recherché, dès le début et la fin de la recherche (corrige #366).
+
+## v1.21.0.0 — 2026-10-18
+
+### Nouveautés
+
+- Nouvel argument de ligne de commande `/delay:<millisecondes>` pour ralentir volontairement chaque processus qui appelle `OutputDebugString` (corrige #400).
+- Les messages UTF-8 sont décodés correctement (repli sur la page de code ANSI si l'UTF-8 est invalide) et un BOM UTF-8 initial est retiré, contribution de Shan Zhou (#425).
+- Messages kernel : le pilote est maintenant chargé avec `NtLoadDriver` et placé dans `System32\drivers` (c'était `System32\driver`), un fichier pilote différent est remplacé, et les échecs donnent un message d'erreur clair, merci à x64bugreport (#413).
+- Messages kernel : correction de messages perdus dus à la fréquence d'interrogation de 1 Hz et à un état de capture périmé au démarrage/arrêt, contribution de Jiahe Wang.
+
+### Correctifs
+
+- **Correctif** (#415) : les lignes de plus d'environ 2340 caractères étaient invisibles (GDI ne dessine pas de texte plus large que 32767 pixels) ; la sélection de texte dans ces lignes fonctionne aussi.
+- **Correctif** (#301) : charger un fichier log DebugView++ ne remplace plus les noms de processus par le nom du fichier.
+- **Correctif** : filtres wildcard : `?` correspond à exactement un caractère au lieu de pouvoir aussi ne correspondre à rien.
+- **Correctif** : plantage quand un fichier suivi (tail) disparaît ou est tourné (rotation).
+- **Correctif** : des lignes de fichiers Sysinternals et DebugView++ suivis étaient parfois analysées comme du texte brut (course au démarrage du lecteur de fichier).
+- **Correctif** : lecture hors limites à la réception d'un message court d'un agent Dbgview.
+- **Correctif** : course de données entre l'ajout/retrait de sources de log et le traitement des messages, et fuite de handle de processus pour les messages de sources retirées.
+- **Correctif** : horodatages qui reculaient d'un jour après minuit dans les fichiers Sysinternals enregistrés avec un format régional US, ce qui échouait aussi pour les logs de plus d'un mois.
+
+### Tests et compilation
+
+- Tests plus fiables (les tests de tail ne dépendent plus de pauses fixes), contribution de Shan Zhou ; conversions `Str()`/`WStr()` plus strictes, qui n'impriment plus un pointeur au lieu du texte.
+- Compilation : tous les avertissements du compilateur et de l'éditeur de liens sont des erreurs, les en-têtes tiers sont inclus en SYSTEM, des réglages vscode et des extensions recommandées ont été ajoutés, et la CI a été mise à jour.
 
 ---
 

@@ -1,6 +1,15 @@
 # DebugView++ — Release Notes
 
-## v1.24.0.0 — 2026-10-16
+## v1.31.8.0 — 2026-10-16
+
+### Merge with remote 1.30
+
+- Merged with upstream (remote) v1.30; its notes are included below, as entries **v1.31.0.0** to **v1.21.0.0**.
+- The legacy `DarkTheme` registry value (the simple dark theme of upstream v1.22) is migrated to the new theme setting.
+- The Quick Filter uses PCRE2 like the filters: a pattern that was valid with ECMAScript but is not in PCRE2 is shown as invalid.
+- Boost.Test is replaced by GoogleTest.
+- Copying a view keeps the Quick Filter.
+- The status bar shows the "Log" pane.
 
 ### Toolbar icon sets
 
@@ -29,7 +38,7 @@
 
 - libarchive 3.8.9 comes from vcpkg (`vcpkg.json` manifest, `x64-windows-static` triplet). `CMakeLists.txt` selects the vcpkg toolchain by itself; see the Build section of `CLAUDE.md`. The first configure builds zlib, liblzma and libarchive (about 5 minutes).
 
-## v1.23.1.0 — 2026-10-09
+## v1.31.7.0 — 2026-10-09
 
 ### Single instance
 
@@ -75,7 +84,7 @@
 
 - The changelog is now available in English; the **What's New** dialog automatically shows the French or English version based on the user's Windows display language.
 
-## v1.23.0.0 — 2026-09-11
+## v1.31.6.0 — 2026-09-11
 
 ### Dark theme — Phase 2 (ReBar and buttons)
 
@@ -98,7 +107,7 @@
 - **Fix**: the **"Find: "/"Filter: "** captions of the ReBar band kept a residual white background under the dark theme — their caption background was fixed at creation time (before the first theme refresh) and wasn't retroactively updated by the control's global color change.
 - Still respects Windows **High Contrast** mode, including when toggled live during execution.
 
-## v1.22.0.0 — 2026-09-10
+## v1.31.5.0 — 2026-09-10
 
 ### Dark theme
 
@@ -110,7 +119,7 @@
 - Respects Windows **High Contrast** mode: it always takes precedence over the chosen theme.
 - Custom per-process colors (Process Colors) are not affected by the theme change.
 
-## v1.21.3.0 — 2026-09-09
+## v1.31.4.0 — 2026-09-09
 
 ### "What's New" box — Display and usability fixes
 
@@ -123,7 +132,7 @@
 
 ---
 
-## v1.21.2.0 — 2026-09-08
+## v1.31.3.0 — 2026-09-08
 
 ### "What's New" box — Integrated release notes
 
@@ -135,7 +144,7 @@
 
 ---
 
-## v1.21.1.0 — 2026-09-08
+## v1.31.2.0 — 2026-09-08
 
 ### Toolbar: capture control
 
@@ -152,7 +161,7 @@ Two new buttons added before the AutoScroll button:
 
 ---
 
-## v1.21.0.0 — 2026-09-07
+## v1.31.1.0 — 2026-09-07
 
 ### Quick filter bar (FilterBar)
 
@@ -192,7 +201,87 @@ New permanent "Filter: " bar in the toolbar, next to the search bar.
 
 ### Version number in the title bar
 
-The version number is shown in the window title (e.g. `DebugView++ v1.21.1.0`) to confirm a build is up to date.
+The version number is shown in the window title (e.g. `DebugView++ v1.31.2.0`) to confirm a build is up to date.
+
+---
+
+## v1.31.0.0 — unreleased
+
+### New
+
+- **PCRE2 filters**: the regular expressions of the filters are PCRE2 instead of `std::regex`. Lookbehind works: `(?<=id=)\d+` highlights only the number after `id=` (fixes #411), and so do lookahead, named groups and possessive quantifiers.
+- Filtering is about 3 times faster (150000 lines in 60 ms instead of 200 ms).
+- A pattern that backtracks without end no longer freezes the window, it counts as "no match".
+- Patterns are written as before, except for the rare differences between the two syntaxes. An invalid pattern is reported when you press OK in the filter dialog, with the position of the problem; PCRE2 syntax: https://www.pcre.org/current/doc/html/pcre2syntax.html
+- Highlighting of token filters is case insensitive like the filter itself.
+- The Quick Filter of this branch uses the same PCRE2 engine as the filters.
+
+### Fixes
+
+- **Fix**: after "Reset View to this line" the offset time (the Time column when it does not show the clock time) is relative to that line, it starts at 0.000000 again (fixes #282).
+
+## v1.30.0.0 — 2026-10-18
+
+### New
+
+- The configuration (`.dbconf`) and the filter files are saved as JSON. Files of older versions (XML) are still read: they are converted when loaded and the old file is kept as `.archived`.
+
+### Fixes
+
+- **Fix**: the window froze while a large amount of debug output was received (2 million lines took 30 seconds), it responds immediately now.
+- **Fix**: `DebugViewConsole -u` crashed, it sends a default test message now.
+
+### Build
+
+- boost is no longer used: the build does not download it any more, the unit tests use GoogleTest (fetched by CMake when it configures).
+- Releases are made with `utils/release.py` (clean build, git tag, zip and GitHub release); see the top of the script.
+
+## v1.22.0.0 — 2026-10-18
+
+### New
+
+- The whole message is shown in a tooltip when hovering the Message column (fixes #372).
+- Changes of the filters of a view can be undone with Ctrl+Z and redone with Ctrl+Y (or Ctrl+Shift+Z) while the log has the focus, also in the View menu: adding a filter with Ctrl+E, Ctrl+I, Ctrl+H, Ctrl+K, excluding lines, adding process filters and the filter dialog (fixes #278).
+- **Dark theme** (simple **Options > Dark Theme** entry) for the log: dark background, text, selection and match colors, dark header and scrollbars and a dark title bar. It is remembered between runs. The menu, toolbar and status bar were drawn by Windows and kept their colors (fixes #368).
+- **Note**: this simple entry is replaced in this branch by the full Auto/Dark/Light theme of versions 1.31.1.0 to 1.31.8.0 (menus, toolbar, status bar, tabs...); the old `DarkTheme` registry value is migrated to the new theme setting.
+- DebugView++ is per-monitor DPI aware: on a monitor with scaling (125%, 150%, ...) it is no longer stretched (blurry) by Windows, the font and columns are scaled and are scaled again when the window is moved to another monitor (fixes #321). The toolbar icons are not scaled yet.
+- Pressing Enter in the log view sends an Enter to the stdin of the processes that DebugView++ is running (for batch files with `pause`, or programs that wait for Enter) (fixes #293).
+- The command line of a process is logged with its "has terminated" message (fixes #401); this needs Windows 8.1 or later.
+- Documentation: `doc/views.md` (Views, filters and the log buffer) explains what a view is, how filters apply to views (not to the memory buffer), and how reset view, reset to line and clear view work (fixes #316).
+
+### Fixes
+
+- **Fix**: dropping an empty file on the window no longer fails, it is tailed until content appears.
+- **Fix**: Copy View is faster for a large log: when the filters are not changed in the dialog, the lines of the view are copied instead of filtering the whole log buffer again (fixes #284).
+- **Fix**: the history size (Log, History...) works: the oldest messages are removed when there are more, in blocks of 400, and the setting is remembered between runs (fixes #409).
+- **Fix**: the width and order of the columns, as changed by the user, are saved in the dbconf (and in the settings) and are kept when columns are shown or hidden (fixes #346).
+- **Fix**: DebugViewConsole (and DebugView++) can run as a Windows service: in session 0 the global `DBWIN_BUFFER` is the same as the local one, so no second reader is created (fixes #349).
+- **Fix**: the status bar shows "Searching", "Found" or "Not found" for the text being searched, as soon as the search starts and ends (fixes #366).
+
+## v1.21.0.0 — 2026-10-18
+
+### New
+
+- New command-line argument `/delay:<milliseconds>` to deliberately slow down every process that calls `OutputDebugString` (fixes #400).
+- UTF-8 messages are decoded properly (falling back to the ANSI code page for invalid UTF-8) and a leading UTF-8 BOM is stripped, contributed by Shan Zhou (#425).
+- Kernel messages: the driver is now loaded with `NtLoadDriver` and is placed in `System32\drivers` (it was `System32\driver`), a different driver file is replaced, and failures give a clear error message, thanks to x64bugreport (#413).
+- Kernel messages: fixed lost messages caused by the 1Hz poll rate and stale capture state on start/stop, contributed by Jiahe Wang.
+
+### Fixes
+
+- **Fix** (#415): lines longer than ~2340 characters were invisible (GDI cannot draw text wider than 32767 pixels); selecting text in such lines works too.
+- **Fix** (#301): loading a DebugView++ logfile no longer replaces the process names with the filename.
+- **Fix**: wildcard filters: `?` matches exactly one character instead of also matching nothing.
+- **Fix**: a crash when a tailed file disappears or is rotated.
+- **Fix**: lines from tailed Sysinternals and DebugView++ logfiles occasionally being parsed as plain text (a race when the file reader started).
+- **Fix**: an out-of-bounds read when receiving a short message from a Dbgview agent.
+- **Fix**: a data race between adding/removing log sources and processing messages, and a process handle leak for messages of removed sources.
+- **Fix**: timestamps going back a day after midnight in Sysinternals logfiles saved in a US region format, which also failed for logs spanning more than a month.
+
+### Tests and build
+
+- More reliable tests (tailing tests no longer depend on fixed sleeps), contributed by Shan Zhou; stricter `Str()`/`WStr()` conversions that no longer print a pointer instead of text.
+- Build: all compiler and linker warnings are errors now, third party headers are included as SYSTEM, vscode settings and recommended extensions were added, and CI was updated.
 
 ---
 
