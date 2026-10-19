@@ -421,6 +421,15 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     }
 
     // Ouvrir "What's New" après que la fenêtre principale soit visible
+    // Premier refresh du theme ICI, avant le premier ShowWindow de Main() : le message
+    // poste par Attach() ne serait traite qu'apres, d'ou un flash blanc au demarrage.
+    // Tous les controles existent. ConsumeRefresh() remet m_pending a false : le message
+    // deja poste devient un no-op (ConsumeRefresh renvoie false, aucune raison en attente).
+    {
+        BOOL handled = TRUE;
+        OnThemeRefresh(WM_APP_THEME_REFRESH, 0, 0, handled);
+    }
+
     if (m_showWhatsNew)
         SetTimer(kWhatsNewTimer, 500);
 
@@ -974,7 +983,11 @@ void CMainFrame::LoadWindowPlacement()
         else if (reg.QueryDWORDValue(L"Minimized", on) == ERROR_SUCCESS && on)
             m_showCmd = SW_SHOWMINIMIZED;
 
-        placement.showCmd = SW_SHOWNORMAL;
+        // SW_HIDE (not SW_SHOWNORMAL): this runs in OnCreate, before the child
+        // controls exist, and SW_SHOWNORMAL would make the frame visible (white
+        // background, controls appearing one by one). The real first show is Main()'s
+        // ShowWindow(GetShowCommand()).
+        placement.showCmd = SW_HIDE;
 
         // Ignore errors, the worst that can happen is that the window doesn't
         // appear at the correct position, but this is not the end of the world.

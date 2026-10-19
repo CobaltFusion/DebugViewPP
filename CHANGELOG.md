@@ -1,5 +1,11 @@
 # DebugView++ — Notes de version
 
+## v1.31.9.0 — 2026-10-19
+
+### Correctifs
+
+- **Correctif** : le démarrage ne montre plus de flash blanc en thème sombre.
+
 ## v1.31.8.0 — 2026-10-16
 
 ### Fusion avec la 1.30 du remote

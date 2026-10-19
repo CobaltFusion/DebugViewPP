@@ -1,5 +1,11 @@
 # DebugView++ — Release Notes
 
+## v1.31.9.0 — 2026-10-19
+
+### Fixes
+
+- **Fix**: startup no longer flashes white in the dark theme.
+
 ## v1.31.8.0 — 2026-10-16
 
 ### Merge with remote 1.30

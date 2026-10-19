@@ -11,6 +11,7 @@
 #include "CobaltFusion/fusionassert.h"
 #include "DebugViewppLib/DBWinWriter.h"
 #include "Win32/Com.h"
+#include <dwmapi.h>
 
 #include "atleverything.h"
 
@@ -216,7 +217,20 @@ int Main(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPWSTR /*lpstrCmdLine
     }
 
     wndMain.SetDelay(delay);
-    wndMain.ShowWindow(cmdShow == SW_SHOWDEFAULT ? wndMain.GetShowCommand() : cmdShow);
+    const int showCmd = cmdShow == SW_SHOWDEFAULT ? wndMain.GetShowCommand() : cmdShow;
+    // Show cloaked and force the first paint synchronously: otherwise the erase with the
+    // (white) class brushes is visible until the message loop paints (white flash in dark theme).
+    BOOL cloaked = TRUE;
+    DwmSetWindowAttribute(wndMain, DWMWA_CLOAK, &cloaked, sizeof(cloaked));
+    // The first ShowWindow() of a process is overridden by STARTUPINFO.wShowWindow (set when
+    // launched from Explorer/a shortcut), which would lose the saved maximized/minimized state.
+    // Burn it on a plain show (invisible, cloaked), as the former SW_SHOWNORMAL placement did.
+    wndMain.ShowWindow(SW_SHOWNORMAL);
+    wndMain.ShowWindow(showCmd);
+    wndMain.RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    cloaked = FALSE;
+    DwmSetWindowAttribute(wndMain, DWMWA_CLOAK, &cloaked, sizeof(cloaked));
+
     if (IEndsWith(fileName, ".dbconf"))
     {
         wndMain.LoadConfiguration(fileName);
