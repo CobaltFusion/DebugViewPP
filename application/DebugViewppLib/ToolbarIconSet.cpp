@@ -138,6 +138,37 @@ std::optional<fs::path> ResolveIcon(const fs::path& setDir, const std::wstring& 
     return std::nullopt;
 }
 
+std::optional<fs::path> ResolveVariantDir(const fs::path& setDir, ThemeKind kind)
+{
+    std::optional<fs::path> dark;
+    std::optional<fs::path> light;
+    for (const auto& name : ChildNames(setDir, true))
+    {
+        const auto lower = LowerAscii(name);
+        if (lower == L"dark" && !dark)
+        {
+            dark = setDir / name;
+        }
+        else if (lower == L"light" && !light)
+        {
+            light = setDir / name;
+        }
+    }
+    if (!dark && !light)
+    {
+        return setDir;
+    }
+    switch (kind)
+    {
+    case ThemeKind::Dark:
+        return dark;
+    case ThemeKind::Light:
+        return light;
+    default:
+        return std::nullopt;
+    }
+}
+
 NameCheck ValidateNewSetName(const std::wstring& name, const Roots& roots)
 {
     if (!IsValidSetName(name))

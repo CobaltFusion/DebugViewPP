@@ -14,6 +14,7 @@
 #include <system_error>
 
 #include <windows.h>
+#include <commctrl.h>
 #include <AccCtrl.h>
 #include <Aclapi.h>
 
@@ -235,6 +236,10 @@ bool SetPrivilege(HANDLE hToken, const wchar_t* privilege, bool enablePrivilege)
 constexpr UINT DefaultDpi = 96;
 UINT GetDpiForWindow(HWND hWnd); // the DPI of the monitor of the window, the system DPI when that is not available
 int ScaleToDpi(int pixelsAt96Dpi, UINT dpi);
+// An image of a masked image list (ILC_MASK, no alpha: the built-in toolbar) as an icon with a true alpha channel (0 where the
+// image is transparent), scaled to size x size with a bilinear filter that keeps the alpha. nullptr on failure.
+HICON MaskedImageToArgbIcon(HIMAGELIST himl, int index, int size);
+int GetSmallIconSize(UINT dpi); // SM_CXSMICON at that DPI (GetSystemMetricsForDpi), scaled from the 96 DPI value on older Windows
 int ScaleBetweenDpi(int pixels, UINT fromDpi, UINT toDpi);
 
 struct WaitResult

@@ -15,7 +15,7 @@
 namespace fusion {
 namespace debugviewpp {
 
-// A toolbar command and the base name of its icon file in an icon set (without the ".ico" extension).
+// A command and the base name of its icon file in an icon set (without the ".ico" extension).
 struct IconCommand
 {
     UINT id;
@@ -50,20 +50,82 @@ inline const std::vector<IconCommand>& GetIconCommands()
     return commands;
 }
 
+// The other commands of the menus (menu bar and context menus), optional in an icon set: their icon file is only used when
+// it exists. Excluded on purpose: the theme and icon set items (ID_OPTIONS_THEME_*, ID_ICONSET_*). A test checks this list
+// against the MENUITEMs of DebugView++.rc.
+inline const std::vector<IconCommand>& GetMenuIconCommands()
+{
+    static const std::vector<IconCommand> commands = {
+        DV_ICON_COMMAND(ID_FILE_NEWVIEW),
+        DV_ICON_COMMAND(ID_VIEW_DUPLICATE),
+        DV_ICON_COMMAND(ID_FILE_RUN),
+        DV_ICON_COMMAND(ID_FILE_SAVE_VIEW_SELECTION),
+        DV_ICON_COMMAND(ID_FILE_SAVE_VIEW),
+        DV_ICON_COMMAND(ID_FILE_LOAD_CONFIGURATION),
+        DV_ICON_COMMAND(ID_FILE_SAVE_CONFIGURATION),
+        DV_ICON_COMMAND(ID_APP_EXIT),
+        DV_ICON_COMMAND(ID_LOG_CROP),
+        DV_ICON_COMMAND(ID_LOG_GLOBAL),
+        DV_ICON_COMMAND(ID_LOG_KERNEL),
+        DV_ICON_COMMAND(ID_LOG_KERNEL_VERBOSE),
+        DV_ICON_COMMAND(ID_LOG_KERNEL_PASSTHROUGH),
+        DV_ICON_COMMAND(ID_LOG_DEBUGVIEW_AGENT),
+        DV_ICON_COMMAND(ID_LOG_SOURCES),
+        DV_ICON_COMMAND(ID_LOG_HISTORY),
+        DV_ICON_COMMAND(ID_VIEW_CLEAR),
+        DV_ICON_COMMAND(ID_VIEW_RESET),
+        DV_ICON_COMMAND(ID_VIEW_RESET_TO_LINE),
+        DV_ICON_COMMAND(ID_VIEW_SELECTALL),
+        DV_ICON_COMMAND(ID_VIEW_SCROLL_STOP),
+        DV_ICON_COMMAND(ID_VIEW_PROCESSCOLORS),
+        DV_ICON_COMMAND(ID_VIEW_FILTER_UNDO),
+        DV_ICON_COMMAND(ID_VIEW_FILTER_REDO),
+        DV_ICON_COMMAND(ID_OPTIONS_AUTONEWLINE),
+        DV_ICON_COMMAND(ID_OPTIONS_PROCESS_PREFIX),
+        DV_ICON_COMMAND(ID_OPTIONS_ALWAYSONTOP),
+        DV_ICON_COMMAND(ID_OPTIONS_HIDE),
+        DV_ICON_COMMAND(ID_HELP_WHATSNEW),
+        DV_ICON_COMMAND(ID_APP_ABOUT),
+        DV_ICON_COMMAND(ID_VIEW_CLOSE),
+        DV_ICON_COMMAND(ID_VIEW_EXCLUDE_LINES),
+        DV_ICON_COMMAND(ID_VIEW_FIND),
+        DV_ICON_COMMAND(ID_VIEW_COPY_MESSAGES),
+        DV_ICON_COMMAND(ID_VIEW_FIND_NEXT),
+        DV_ICON_COMMAND(ID_VIEW_FIND_PREVIOUS),
+        DV_ICON_COMMAND(ID_VIEW_PROCESS_HIGHLIGHT),
+        DV_ICON_COMMAND(ID_VIEW_PROCESS_INCLUDE),
+        DV_ICON_COMMAND(ID_VIEW_PROCESS_EXCLUDE),
+        DV_ICON_COMMAND(ID_VIEW_PROCESS_TRACK),
+        DV_ICON_COMMAND(ID_VIEW_PROCESS_ONCE),
+        DV_ICON_COMMAND(ID_VIEW_FILTER_HIGHLIGHT),
+        DV_ICON_COMMAND(ID_VIEW_FILTER_INCLUDE),
+        DV_ICON_COMMAND(ID_VIEW_FILTER_EXCLUDE),
+        DV_ICON_COMMAND(ID_VIEW_FILTER_TOKEN),
+        DV_ICON_COMMAND(ID_VIEW_COLUMN_LINE),
+        DV_ICON_COMMAND(ID_VIEW_COLUMN_DATE),
+        DV_ICON_COMMAND(ID_VIEW_COLUMN_TIME),
+        DV_ICON_COMMAND(ID_VIEW_COLUMN_PID),
+        DV_ICON_COMMAND(ID_VIEW_COLUMN_PROCESS),
+    };
+    return commands;
+}
+
 #undef DV_ICON_COMMAND
 
 // nullptr when the command has no icon file.
 inline const wchar_t* IconNameForCommand(UINT id)
 {
-    for (const auto& command : GetIconCommands())
+    for (const auto* list : {&GetIconCommands(), &GetMenuIconCommands()})
     {
-        if (command.id == id)
+        for (const auto& command : *list)
         {
-            return command.name;
+            if (command.id == id)
+            {
+                return command.name;
+            }
         }
     }
     return nullptr;
 }
-
 } // namespace debugviewpp
 } // namespace fusion

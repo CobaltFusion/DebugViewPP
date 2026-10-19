@@ -35,6 +35,11 @@
 #include "ThemeState.h"
 #include "DebugViewppLib/ToolbarIconSet.h"
 #include "DebugViewppLib/IconSetImporter.h"
+#include "resource.h"
+#include <atlres.h>
+#include "ToolbarIconNames.h"
+#include <regex>
+#include <set>
 #include <archive.h>
 #include <archive_entry.h>
 #include <atomic>
@@ -2734,6 +2739,110 @@ TEST(ToolbarIconSetTest, ValidateNewSetName_PathTooLong)
     EXPECT_TRUE((ToolbarIconSet::ValidateNewSetName(L"a", roots) == NameCheck::Ok));
 }
 
+void Touch(const fs::path& dir, const std::wstring& file)
+{
+    fs::create_directories(dir);
+    std::ofstream(dir / file).put('x');
+}
+
+TEST(ToolbarIconSetTest, ResolveVariantDir_SimpleSetIsUsedInEveryMode)
+{
+    TempDir a;
+    auto set = a.Dir(L"s");
+    Touch(set, L"ID_FILE_OPEN.ico");
+    Touch(set / L"other", L"ID_FILE_OPEN.ico"); // a sub-folder that is neither dark nor light changes nothing
+    for (auto kind : {ThemeKind::Light, ThemeKind::Dark, ThemeKind::HighContrast})
+    {
+        auto r = ToolbarIconSet::ResolveVariantDir(set, kind);
+        ASSERT_TRUE(r.has_value());
+        EXPECT_TRUE((*r == set));
+    }
+}
+
+TEST(ToolbarIconSetTest, ResolveVariantDir_DualSetPicksTheVariantOfTheMode)
+{
+    TempDir a;
+    auto set = a.Dir(L"s");
+    Touch(set / L"dark", L"ID_FILE_OPEN.ico");
+    Touch(set / L"light", L"ID_FILE_OPEN.ico");
+    auto dark = ToolbarIconSet::ResolveVariantDir(set, ThemeKind::Dark);
+    auto light = ToolbarIconSet::ResolveVariantDir(set, ThemeKind::Light);
+    ASSERT_TRUE(dark.has_value() && light.has_value());
+    EXPECT_TRUE((*dark == set / L"dark"));
+    EXPECT_TRUE((*light == set / L"light"));
+}
+
+TEST(ToolbarIconSetTest, ResolveVariantDir_FolderNamesAreCaseInsensitive)
+{
+    TempDir a;
+    auto set = a.Dir(L"s");
+    Touch(set / L"DARK", L"ID_FILE_OPEN.ico");
+    Touch(set / L"Light", L"ID_FILE_OPEN.ico");
+    auto dark = ToolbarIconSet::ResolveVariantDir(set, ThemeKind::Dark);
+    auto light = ToolbarIconSet::ResolveVariantDir(set, ThemeKind::Light);
+    ASSERT_TRUE(dark.has_value() && light.has_value());
+    EXPECT_TRUE((dark->filename() == L"DARK"));
+    EXPECT_TRUE((light->filename() == L"Light"));
+}
+
+TEST(ToolbarIconSetTest, ResolveVariantDir_MissingVariantMeansBuiltInIcons)
+{
+    TempDir a;
+    auto onlyDark = a.Dir(L"d");
+    Touch(onlyDark / L"dark", L"ID_FILE_OPEN.ico");
+    EXPECT_TRUE(ToolbarIconSet::ResolveVariantDir(onlyDark, ThemeKind::Dark).has_value());
+    EXPECT_TRUE(!ToolbarIconSet::ResolveVariantDir(onlyDark, ThemeKind::Light).has_value());
+    auto onlyLight = a.Dir(L"l");
+    Touch(onlyLight / L"light", L"ID_FILE_OPEN.ico");
+    EXPECT_TRUE(ToolbarIconSet::ResolveVariantDir(onlyLight, ThemeKind::Light).has_value());
+    EXPECT_TRUE(!ToolbarIconSet::ResolveVariantDir(onlyLight, ThemeKind::Dark).has_value());
+}
+
+TEST(ToolbarIconSetTest, ResolveVariantDir_DualSetInHighContrastMeansBuiltInIcons)
+{
+    TempDir a;
+    auto set = a.Dir(L"s");
+    Touch(set / L"dark", L"ID_FILE_OPEN.ico");
+    Touch(set / L"light", L"ID_FILE_OPEN.ico");
+    EXPECT_TRUE(!ToolbarIconSet::ResolveVariantDir(set, ThemeKind::HighContrast).has_value());
+}
+
+TEST(ToolbarIconSetTest, ResolveVariantDir_RootIconsAreIgnoredOnceAVariantFolderExists)
+{
+    TempDir a;
+    auto set = a.Dir(L"s");
+    Touch(set, L"ID_FILE_OPEN.ico");
+    Touch(set / L"dark", L"ID_FILE_OPEN.ico");
+    auto light = ToolbarIconSet::ResolveVariantDir(set, ThemeKind::Light);
+    EXPECT_TRUE(!light.has_value()); // not the root icons
+    auto dark = ToolbarIconSet::ResolveVariantDir(set, ThemeKind::Dark);
+    ASSERT_TRUE(dark.has_value());
+    EXPECT_TRUE((*dark == set / L"dark"));
+}
+
+TEST(ToolbarIconSetTest, ResolveVariantDir_AFileNamedDarkDoesNotMakeADualSet)
+{
+    TempDir a;
+    auto set = a.Dir(L"s");
+    Touch(set, L"ID_FILE_OPEN.ico");
+    a.File(L"s\\dark");
+    auto r = ToolbarIconSet::ResolveVariantDir(set, ThemeKind::Light);
+    ASSERT_TRUE(r.has_value());
+    EXPECT_TRUE((*r == set));
+}
+
+TEST(ToolbarIconSetTest, DualSetWithoutRootIcons_IsListedAndResolvable)
+{
+    TempDir a;
+    Touch(a.path / L"Dual" / L"dark", L"ID_FILE_OPEN.ico");
+    auto sets = ToolbarIconSet::ListSets({a.path});
+    ASSERT_TRUE(sets.size() == 1u);
+    EXPECT_TRUE((sets[0] == L"Dual"));
+    auto dir = ToolbarIconSet::ResolveSetDir({a.path}, L"Dual");
+    ASSERT_TRUE(dir.has_value());
+    EXPECT_TRUE((*dir == a.path / L"Dual"));
+}
+
 } // namespace ToolbarIconSetTest
 
 namespace IconSetImporterTest {
@@ -3016,7 +3125,307 @@ TEST_F(ImporterFixture, StaleTempFolders_AreRemovedByTheNextImport)
     EXPECT_TRUE(fs::exists(fresh));
 }
 
+std::vector<ArcEntry> FullSetIn(const std::wstring& folder)
+{
+    return FullSet(folder + L"/");
+}
+
+TEST_F(ImporterFixture, Variants_DarkAndLightGoToTheirSubfolders)
+{
+    auto entries = FullSetIn(L"dark");
+    for (auto& e : FullSetIn(L"light"))
+        entries.push_back(std::move(e));
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, entries);
+    const auto r = Import(zip);
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(r.imported == 30u);
+    EXPECT_TRUE(r.missing.empty());
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / L"dark" / L"ID_FILE_OPEN.ico"));
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / L"light" / L"ID_VIEW_COPY.ico"));
+    EXPECT_TRUE(!fs::exists(r.setDir / L"ID_FILE_OPEN.ico"));
+    EXPECT_TRUE(NoTempFolders(roots[0]));
+}
+
+TEST_F(ImporterFixture, Variants_WrapperFolderCaseAndBackslashes)
+{
+    const auto zip = work.path / L"a.7z";
+    WriteArchive(zip, true,
+                 {{L"MySet\\DARK\\ID_FILE_OPEN.ico", IcoBytes()}, {L"MySet/Light/ID_FILE_OPEN.ico", IcoBytes()}, {L"MySet/ID_VIEW_COPY.ico", IcoBytes()}});
+    const auto r = Import(zip);
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(r.imported == 3u);
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / L"dark" / L"ID_FILE_OPEN.ico"));
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / L"light" / L"ID_FILE_OPEN.ico"));
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / L"ID_VIEW_COPY.ico")); // under a wrapper only: root
+}
+
+TEST_F(ImporterFixture, Variants_TraversalAndAbsolutePathsAreRejected)
+{
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false,
+                 {{L"../dark/ID_FILE_OPEN.ico", IcoBytes()},
+                  {L"w/../dark/ID_VIEW_COPY.ico", IcoBytes()},
+                  {L"/dark/ID_LOG_CLEAR.ico", IcoBytes()},
+                  {L"C:\\dark\\ID_LOG_PAUSE.ico", IcoBytes()},
+                  {L"a/b/dark/ID_VIEW_TIME.ico", IcoBytes()},
+                  {L"dark/ID_VIEW_SCROLL.ico", IcoBytes()}});
+    const auto r = Import(zip);
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(r.imported == 1u);
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / L"dark" / L"ID_VIEW_SCROLL.ico"));
+    EXPECT_TRUE(!fs::exists(r.setDir / L"ID_FILE_OPEN.ico"));
+    EXPECT_TRUE(!fs::exists(local.path / L"dark"));
+    EXPECT_TRUE(!fs::exists(roots[0] / L"dark"));
+}
+
+TEST_F(ImporterFixture, Variants_FirstFileOfTheSameNameAndVariantWins)
+{
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false,
+                 {{L"dark/ID_FILE_OPEN.ico", IcoBytes(40, 1)},
+                  {L"x/dark/ID_FILE_OPEN.ico", IcoBytes(60, 2)},
+                  {L"light/ID_FILE_OPEN.ico", IcoBytes(50, 3)},
+                  {L"light/ID_FILE_OPEN.ico", IcoBytes(70, 4)}});
+    const auto r = Import(zip);
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(fs::file_size(r.setDir / L"dark" / L"ID_FILE_OPEN.ico") == 40u);
+    EXPECT_TRUE(fs::file_size(r.setDir / L"light" / L"ID_FILE_OPEN.ico") == 50u);
+}
+
+TEST_F(ImporterFixture, Variants_RootAndVariantsTogetherAreAllImported)
+{
+    auto entries = FullSet();
+    entries.push_back({L"dark/ID_FILE_OPEN.ico", IcoBytes()});
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, entries);
+    const auto r = Import(zip);
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(r.imported == 16u);
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / L"ID_FILE_OPEN.ico"));
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / L"dark" / L"ID_FILE_OPEN.ico"));
+    EXPECT_TRUE(!fs::exists(r.setDir / L"light"));
+}
+
+TEST_F(ImporterFixture, Variants_PartialCountsArePerVariantPresent)
+{
+    // 2 icons in dark, 1 in light: 3 of 30 (two variants present, 15 expected each); nothing is expected of the root
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, {{L"dark/ID_FILE_OPEN.ico", IcoBytes()}, {L"dark/ID_VIEW_COPY.ico", IcoBytes()}, {L"light/ID_FILE_OPEN.ico", IcoBytes()}});
+    const auto r = Import(zip);
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(r.imported == 3u);
+    EXPECT_TRUE(r.missing.size() == 27u);
+    EXPECT_TRUE((std::find(r.missing.begin(), r.missing.end(), L"dark/ID_LOG_CLEAR") != r.missing.end()));
+    EXPECT_TRUE((std::find(r.missing.begin(), r.missing.end(), L"ID_LOG_CLEAR") == r.missing.end()));
+}
+
+TEST_F(ImporterFixture, Variants_UnusableVariantEntriesAreNotWritten)
+{
+    std::vector<unsigned char> notIco(40, 9);
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, {{L"dark/ID_FILE_OPEN.ico", notIco}, {L"light/ID_FILE_OPEN.ico", IcoBytes()}});
+    const auto r = Import(zip);
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(!fs::exists(r.setDir / L"dark"));
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / L"light" / L"ID_FILE_OPEN.ico"));
+}
+
+TEST_F(ImporterFixture, MenuOnlyIcon_IsImportedWhenOptional)
+{
+    const auto zip = work.path / L"a.zip";
+    auto entries = FullSet();
+    entries.push_back({L"ID_FILE_NEWVIEW.ico", IcoBytes()});
+    WriteArchive(zip, false, entries);
+    const auto r = ImportArchive(zip, roots, L"Imported", Expected(), cancel, {L"ID_FILE_NEWVIEW"});
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(r.imported == 16u);
+    EXPECT_TRUE(r.importedOptional == 1u);
+    EXPECT_TRUE(r.missing.empty());
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / L"ID_FILE_NEWVIEW.ico"));
+}
+
+TEST_F(ImporterFixture, MenuOnlyIcon_IsIgnoredWhenNotListed)
+{
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, {{L"ID_FILE_OPEN.ico", IcoBytes()}, {L"ID_FILE_NEWVIEW.ico", IcoBytes()}});
+    const auto r = Import(zip);
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(r.imported == 1u);
+    EXPECT_TRUE(!fs::exists(r.setDir / L"ID_FILE_NEWVIEW.ico"));
+}
+
+TEST_F(ImporterFixture, MissingOptionalIcons_AreNeverReported)
+{
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, {{L"ID_FILE_OPEN.ico", IcoBytes()}});
+    const auto r = ImportArchive(zip, roots, L"Imported", Expected(), cancel, {L"ID_FILE_NEWVIEW", L"ID_APP_EXIT"});
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(r.imported == 1u);
+    EXPECT_TRUE(r.importedOptional == 0u);
+    EXPECT_TRUE(r.missing.size() == 14u); // the 15 toolbar names only
+}
 } // namespace IconSetImporterTest
 
+namespace IconNamesTest {
+
+std::set<std::wstring> AllNames()
+{
+    std::set<std::wstring> names;
+    for (const auto& c : GetIconCommands())
+        names.insert(c.name);
+    for (const auto& c : GetMenuIconCommands())
+        names.insert(c.name);
+    return names;
+}
+
+TEST(IconNamesTest, ToolbarListHasFifteenCommands)
+{
+    EXPECT_TRUE(GetIconCommands().size() == 15u);
+}
+
+TEST(IconNamesTest, NoDuplicateIdsOrNames_AndEveryNameStartsWithID)
+{
+    std::set<UINT> ids;
+    std::set<std::wstring> names;
+    std::size_t total = 0;
+    for (const auto* list : {&GetIconCommands(), &GetMenuIconCommands()})
+    {
+        for (const auto& c : *list)
+        {
+            ++total;
+            ids.insert(c.id);
+            names.insert(c.name);
+            EXPECT_TRUE(std::wstring(c.name).rfind(L"ID_", 0) == 0) << IconSetImporterTest::WideToUtf8(c.name);
+        }
+    }
+    EXPECT_TRUE(ids.size() == total);
+    EXPECT_TRUE(names.size() == total);
+}
+
+TEST(IconNamesTest, IconNameForCommand_FindsToolbarAndMenuOnlyNames)
+{
+    EXPECT_TRUE(std::wstring(IconNameForCommand(ID_FILE_OPEN)) == L"ID_FILE_OPEN");
+    EXPECT_TRUE(std::wstring(IconNameForCommand(ID_APP_EXIT)) == L"ID_APP_EXIT");
+    EXPECT_TRUE(std::wstring(IconNameForCommand(ID_VIEW_COLUMN_PID)) == L"ID_VIEW_COLUMN_PID");
+    EXPECT_TRUE(IconNameForCommand(ID_OPTIONS_THEME_DARK) == nullptr);
+    EXPECT_TRUE(IconNameForCommand(ID_ICONSET_DEFAULT) == nullptr);
+}
+
+TEST(IconNamesTest, MenuOnlyListHoldsNoToolbarCommand)
+{
+    for (const auto& m : GetMenuIconCommands())
+        for (const auto& t : GetIconCommands())
+            EXPECT_TRUE(m.id != t.id) << IconSetImporterTest::WideToUtf8(m.name);
+}
+
+// Drift guard: a command added to a menu of the resource file must get an icon name (or be excluded here on purpose), and a
+// name of the menu-only list must still be a command of a menu.
+TEST(IconNamesTest, EveryMenuCommandOfTheResourceFileHasAnIconName)
+{
+    const std::set<std::string> excluded = {"ID_OPTIONS_THEME_AUTO", "ID_OPTIONS_THEME_DARK", "ID_OPTIONS_THEME_LIGHT", "ID_ICONSET_DEFAULT"};
+    std::set<std::string> known;
+    for (const auto& n : AllNames())
+        known.insert(IconSetImporterTest::WideToUtf8(n));
+
+    std::ifstream rc(DEBUGVIEWPP_RC);
+    ASSERT_TRUE(rc.is_open());
+    const std::regex menuItem(R"(^\s*MENUITEM\s+".*"\s*,\s*(ID_\w+))");
+    std::set<std::string> inMenus;
+    std::string line;
+    while (std::getline(rc, line))
+    {
+        std::smatch m;
+        if (std::regex_search(line, m, menuItem))
+            inMenus.insert(m[1]);
+    }
+    EXPECT_TRUE(inMenus.size() > 50u) << "the MENUITEM lines were not parsed";
+    for (const auto& id : inMenus)
+        EXPECT_TRUE(excluded.count(id) != 0 || known.count(id) != 0) << id << " has no icon name";
+    for (const auto& c : GetMenuIconCommands())
+    {
+        const std::wstring w(c.name);
+        EXPECT_TRUE(inMenus.count(IconSetImporterTest::WideToUtf8(w)) != 0) << "stale menu icon name " << IconSetImporterTest::WideToUtf8(w);
+    }
+}
+
+} // namespace IconNamesTest
+} // namespace debugviewpp
+} // namespace fusion
+
+namespace fusion {
+namespace debugviewpp {
+namespace MaskedIconTest {
+
+// 4x4 24-bit image: magenta (the mask colour) everywhere except the opaque pixel (1,1) which is pure black
+static HIMAGELIST MakeMaskedList()
+{
+    BITMAPINFO info = {};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = 4;
+    info.bmiHeader.biHeight = -4;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    auto* pixels = static_cast<uint32_t*>(bits);
+    for (int i = 0; i < 16; ++i)
+        pixels[i] = 0x00FF00FF;
+    pixels[1 * 4 + 1] = 0x00000000;
+    HIMAGELIST himl = ImageList_Create(4, 4, ILC_COLOR24 | ILC_MASK, 1, 0);
+    ImageList_AddMasked(himl, bitmap, RGB(255, 0, 255));
+    DeleteObject(bitmap);
+    return himl;
+}
+
+static std::vector<uint32_t> IconPixels(HICON icon, int size)
+{
+    ICONINFO ii = {};
+    GetIconInfo(icon, &ii);
+    std::vector<uint32_t> pixels(static_cast<size_t>(size) * size);
+    BITMAPINFO info = {};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = size;
+    info.bmiHeader.biHeight = -size;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    HDC dc = GetDC(nullptr);
+    GetDIBits(dc, ii.hbmColor, 0, size, pixels.data(), &info, DIB_RGB_COLORS);
+    ReleaseDC(nullptr, dc);
+    DeleteObject(ii.hbmColor);
+    DeleteObject(ii.hbmMask);
+    return pixels;
+}
+
+TEST(MaskedIconTest, MaskedPixelsBecomeTransparentAndOthersOpaque)
+{
+    HIMAGELIST himl = MakeMaskedList();
+    HICON icon = Win32::MaskedImageToArgbIcon(himl, 0, 4);
+    ASSERT_NE(nullptr, icon);
+    const auto pixels = IconPixels(icon, 4);
+    EXPECT_EQ(0u, pixels[0] >> 24);                // masked: alpha 0
+    EXPECT_EQ(0u, pixels[3 * 4 + 3] >> 24);
+    EXPECT_EQ(0xFF000000u, pixels[1 * 4 + 1]);     // opaque black stays opaque black
+    DestroyIcon(icon);
+    ImageList_Destroy(himl);
+}
+
+TEST(MaskedIconTest, ScalingKeepsTransparencyAndOpacity)
+{
+    HIMAGELIST himl = MakeMaskedList();
+    HICON icon = Win32::MaskedImageToArgbIcon(himl, 0, 16);
+    ASSERT_NE(nullptr, icon);
+    const auto pixels = IconPixels(icon, 16);
+    EXPECT_EQ(0u, pixels[0] >> 24);                // far from the opaque pixel: still transparent, not magenta/black
+    EXPECT_EQ(0u, pixels[15 * 16 + 15] >> 24);
+    EXPECT_GT(pixels[6 * 16 + 6] >> 24, 128u);     // inside the stretched opaque pixel (bilinear edge, not fully 255)
+    EXPECT_EQ(0u, pixels[6 * 16 + 6] & 0x00FFFFFF);
+    DestroyIcon(icon);
+    ImageList_Destroy(himl);
+}
+
+} // namespace MaskedIconTest
 } // namespace debugviewpp
 } // namespace fusion

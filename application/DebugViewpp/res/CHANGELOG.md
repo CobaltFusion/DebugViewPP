@@ -2,11 +2,15 @@
 
 ## v1.31.9.0 — 2026-10-19
 
-### Correctifs
+### Jeux d'icônes clair/sombre
 
-- **Correctif** : le démarrage ne montre plus de flash blanc en thème sombre.
-
-## v1.31.8.0 — 2026-10-16
+- Un jeu d'icônes peut contenir un sous-dossier **`dark`** et/ou **`light`** (majuscules ou minuscules), chacun avec la série `ID_*.ico` : l'entrée du menu porte le nom du dossier et la barre d'outils affiche la variante du thème courant.
+- La variante est rechargée immédiatement quand le thème change (**Auto**, **Always Dark**, **Always Light** ou réglage de Windows), sans redémarrage.
+- Dès qu'un dossier contient `dark` ou `light`, les icônes posées à sa racine sont ignorées. Si la variante du mode courant manque, ou en contraste élevé, les icônes d'origine sont utilisées ; un jeu simple (`ID_*.ico` à la racine) reste utilisé dans tous les modes.
+- L'import d'une archive ZIP/7z place les entrées `dark/ID_*.ico` et `light/ID_*.ico` (éventuellement sous un dossier englobant unique) dans les sous-dossiers correspondants, les autres à la racine. Les chemins avec `..` sont ignorés.
+- Le message « N of M icons imported » compte, pour chaque variante présente dans l'archive (racine, `dark`, `light`), les 15 icônes de la barre d'outils ; les icônes de menu sont facultatives et ne sont jamais signalées comme manquantes.
+- Les icônes s'affichent aussi dans **tous les menus** (barre de menus et menus contextuels), avec le même nommage `ID_<COMMANDE>.ico` que la barre d'outils (par exemple `ID_APP_EXIT.ico`) ; ces icônes sont facultatives : sans fichier, la commande garde son icône d'origine si elle en a une, sinon aucune.
+- La taille des icônes suit la mise à l'échelle de l'affichage (DPI), pour la barre d'outils comme pour les menus, y compris les icônes d'origine ; une icône qui ne contient qu'une image de 16 px est simplement redimensionnée.
 
 ### Fusion avec la 1.30 du remote
 
@@ -16,6 +20,12 @@
 - Boost.Test est remplacé par GoogleTest.
 - La copie d'une vue conserve le Quick Filter.
 - La barre d'état affiche le panneau « Log ».
+
+### Correctifs
+
+- **Correctif** : le démarrage ne montre plus de flash blanc en thème sombre.
+
+## v1.31.8.0 — 2026-10-16
 
 ### Jeux d'icônes de la barre d'outils
 

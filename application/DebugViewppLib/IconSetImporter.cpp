@@ -8,6 +8,7 @@
 #include <archive.h>
 #include <archive_entry.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -16,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <optional>
 #include <set>
 
 namespace fusion {
@@ -59,6 +61,74 @@ std::wstring BaseName(const wchar_t* path)
     std::wstring name(path);
     const auto pos = name.find_last_of(L"/\\");
     return pos == std::wstring::npos ? name : name.substr(pos + 1);
+}
+
+// Where an entry goes in the set: the root, or the dark / light sub-folder.
+enum class Variant
+{
+    Root,
+    Dark,
+    Light
+};
+constexpr int kVariantCount = 3;
+
+const wchar_t* VariantFolder(Variant v)
+{
+    return v == Variant::Dark ? L"dark" : L"light";
+}
+
+std::optional<Variant> VariantOfFolder(const std::wstring& folder)
+{
+    const auto lower = LowerAscii(folder);
+    if (lower == L"dark")
+    {
+        return Variant::Dark;
+    }
+    if (lower == L"light")
+    {
+        return Variant::Light;
+    }
+    return std::nullopt;
+}
+
+// Variant of an archive entry path (either separator), nullopt = skip the entry. "dark/X", "light/X" and
+// "<wrapper>/dark/X" (one wrapper folder, case-insensitive) are variants. Any other path goes to the root by its base
+// name (as before), unless it contains "..", or names dark/light anywhere else (absolute, nested deeper, drive...).
+std::optional<Variant> ClassifyEntry(const wchar_t* path)
+{
+    std::vector<std::wstring> parts(1);
+    for (const wchar_t* p = path; *p != 0; ++p)
+    {
+        if (*p == L'/' || *p == L'\\')
+        {
+            parts.emplace_back();
+        }
+        else
+        {
+            parts.back() += *p;
+        }
+    }
+    const bool absolute = parts.front().empty() || parts.front().find(L':') != std::wstring::npos;
+    parts.pop_back(); // the file name: only the folders are looked at
+    std::erase_if(parts, [](const std::wstring& s) { return s.empty(); });
+    bool variantFolder = false;
+    for (const auto& folder : parts)
+    {
+        if (folder == L"..")
+        {
+            return std::nullopt;
+        }
+        variantFolder = variantFolder || VariantOfFolder(folder);
+    }
+    if (!variantFolder)
+    {
+        return Variant::Root;
+    }
+    if (absolute || parts.size() > 2 || (parts.size() == 2 && VariantOfFolder(parts[0])))
+    {
+        return std::nullopt;
+    }
+    return VariantOfFolder(parts.back());
 }
 
 bool HasIcoHeader(const std::vector<unsigned char>& data)
@@ -113,7 +183,7 @@ ImportResult Fail(const std::wstring& message)
 }
 
 ImportResult DoImport(const fs::path& archivePath, const ToolbarIconSet::Roots& roots, const std::wstring& setName,
-    const std::vector<std::wstring>& expectedNames, const std::atomic<bool>& cancel)
+    const std::vector<std::wstring>& expectedNames, const std::atomic<bool>& cancel, const std::vector<std::wstring>& optionalNames)
 {
     if (ToolbarIconSet::ValidateNewSetName(setName, roots) != ToolbarIconSet::NameCheck::Ok)
     {
@@ -124,10 +194,13 @@ ImportResult DoImport(const fs::path& archivePath, const ToolbarIconSet::Roots& 
         return Fail(L"No icon names to look for.");
     }
 
-    std::map<std::wstring, std::wstring> expectedByFileName; // lower("<name>.ico") -> name
-    for (const auto& name : expectedNames)
+    std::map<std::wstring, std::wstring> expectedByFileName; // lower("<name>.ico") -> name, expected first so it wins on a clash
+    for (const auto* names : {&expectedNames, &optionalNames})
     {
-        expectedByFileName.emplace(LowerAscii(name + L".ico"), name);
+        for (const auto& name : *names)
+        {
+            expectedByFileName.emplace(LowerAscii(name + L".ico"), name);
+        }
     }
 
     ArchivePtr a(archive_read_new());
@@ -142,10 +215,11 @@ ImportResult DoImport(const fs::path& archivePath, const ToolbarIconSet::Roots& 
         return Fail(L"Unreadable archive.");
     }
 
-    std::map<std::wstring, std::vector<unsigned char>> found; // expected name -> icon bytes
-    std::set<std::wstring> seen;                              // expected names already met: the first entry of a name wins, even when unusable
+    using Key = std::pair<Variant, std::wstring>;
+    std::map<Key, std::vector<unsigned char>> found; // (variant, expected name) -> icon bytes
+    std::set<Key> seen;                              // already met: the first entry of a name in a variant wins, even when unusable
     std::size_t examined = 0;
-    while (found.size() < expectedNames.size() && examined < kMaxEntries)
+    while (found.size() < expectedByFileName.size() * kVariantCount && examined < kMaxEntries)
     {
         if (cancel)
         {
@@ -181,7 +255,12 @@ ImportResult DoImport(const fs::path& archivePath, const ToolbarIconSet::Roots& 
             continue; // not convertible to a name, or not a regular file
         }
         const auto match = expectedByFileName.find(LowerAscii(BaseName(entryName)));
-        if (match == expectedByFileName.end() || !seen.insert(match->second).second)
+        if (match == expectedByFileName.end())
+        {
+            continue;
+        }
+        const auto variant = ClassifyEntry(entryName);
+        if (!variant || !seen.emplace(*variant, match->second).second)
         {
             continue; // not an expected name, or the first duplicate already won
         }
@@ -234,7 +313,7 @@ ImportResult DoImport(const fs::path& archivePath, const ToolbarIconSet::Roots& 
         {
             continue;
         }
-        found.emplace(match->second, std::move(data));
+        found.emplace(Key(*variant, match->second), std::move(data));
     }
 
     if (found.empty())
@@ -277,9 +356,13 @@ ImportResult DoImport(const fs::path& archivePath, const ToolbarIconSet::Roots& 
         fs::remove_all(tempDir, ec);
     };
 
-    for (const auto& [name, data] : found)
+    for (const auto& [key, data] : found)
     {
-        std::ofstream file(tempDir / (name + L".ico"), std::ios::binary);
+        const auto& [variant, name] = key;
+        const auto folder = variant == Variant::Root ? tempDir : tempDir / VariantFolder(variant);
+        std::error_code mkEc;
+        fs::create_directories(folder, mkEc);
+        std::ofstream file(folder / (name + L".ico"), std::ios::binary);
         file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
         file.close();
         if (!file)
@@ -309,11 +392,17 @@ ImportResult DoImport(const fs::path& archivePath, const ToolbarIconSet::Roots& 
     result.rootUsed = usedRoot;
     result.setDir = setDir;
     result.imported = found.size();
-    for (const auto& name : expectedNames)
+    result.importedOptional = static_cast<std::size_t>(std::count_if(found.begin(), found.end(), [&](const auto& f) { return std::find(expectedNames.begin(), expectedNames.end(), f.first.second) == expectedNames.end(); }));
+    // Per variant that received at least one icon: the expected names it lacks ("dark/ID_X" for a sub-folder).
+    for (const auto variant : {Variant::Root, Variant::Dark, Variant::Light})
     {
-        if (found.count(name) == 0)
+        const bool present = std::any_of(found.begin(), found.end(), [variant](const auto& f) { return f.first.first == variant; });
+        for (const auto& name : expectedNames)
         {
-            result.missing.push_back(name);
+            if (present && found.count(Key(variant, name)) == 0)
+            {
+                result.missing.push_back(variant == Variant::Root ? name : std::wstring(VariantFolder(variant)) + L"/" + name);
+            }
         }
     }
     return result;
@@ -322,11 +411,11 @@ ImportResult DoImport(const fs::path& archivePath, const ToolbarIconSet::Roots& 
 } // namespace
 
 ImportResult ImportArchive(const fs::path& archivePath, const ToolbarIconSet::Roots& roots, const std::wstring& setName,
-    const std::vector<std::wstring>& expectedNames, const std::atomic<bool>& cancel)
+    const std::vector<std::wstring>& expectedNames, const std::atomic<bool>& cancel, const std::vector<std::wstring>& optionalNames)
 {
     try
     {
-        return DoImport(archivePath, roots, setName, expectedNames, cancel);
+        return DoImport(archivePath, roots, setName, expectedNames, cancel, optionalNames);
     }
     catch (...)
     {

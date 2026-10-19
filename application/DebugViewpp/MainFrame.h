@@ -8,6 +8,9 @@
 #include <array>
 #include <atomic>
 #include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
 #include <memory>
 
 #include "atleverything.h"
@@ -204,9 +207,14 @@ public:
 class CDarkCommandBarCtrl : public CCommandBarCtrlImpl<CDarkCommandBarCtrl>
 {
 public:
+    // Called after WTL has set its own menu bitmaps on a popup (it overwrites every item that is not a toolbar command), to put the icons of the icon set.
+    std::function<void(HMENU)> m_onMenuPopup;
+
     BEGIN_MSG_MAP(CDarkCommandBarCtrl)
+        MESSAGE_HANDLER(WM_INITMENUPOPUP, OnInitMenuPopupIcons)
         CHAIN_MSG_MAP(CCommandBarCtrlImpl<CDarkCommandBarCtrl>)
         ALT_MSG_MAP(1)
+            MESSAGE_HANDLER(WM_INITMENUPOPUP, OnInitMenuPopupIcons)
             NOTIFY_CODE_HANDLER(NM_CUSTOMDRAW, OnParentCustomDraw)
             CHAIN_MSG_MAP_ALT(CCommandBarCtrlImpl<CDarkCommandBarCtrl>, 1)
         ALT_MSG_MAP(2)
@@ -214,6 +222,15 @@ public:
         ALT_MSG_MAP(3)
             CHAIN_MSG_MAP_ALT(CCommandBarCtrlImpl<CDarkCommandBarCtrl>, 3)
     END_MSG_MAP()
+
+    // The popups of the menu bar are tracked by this window, the context menus by the frame: the message arrives here in both cases.
+    LRESULT OnInitMenuPopupIcons(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        LRESULT lRet = CCommandBarCtrlImpl<CDarkCommandBarCtrl>::OnInitMenuPopup(uMsg, wParam, lParam, bHandled);
+        if (bHandled && !HIWORD(lParam) && m_onMenuPopup)
+            m_onMenuPopup(reinterpret_cast<HMENU>(wParam));
+        return lRet;
+    }
 
     LRESULT OnParentCustomDraw(int idCtrl, LPNMHDR pnmh, BOOL& bHandled)
     {
@@ -543,6 +560,8 @@ public:
     // shows 'Searching', 'Found' or 'Not found' followed by the text in the status bar, immediately (a search blocks the user interface)
     void SetSearchStatus(const wchar_t* state, const std::wstring& text);
     UINT GetDpi() const { return m_dpi; }
+    // sets the icons of the icon set (or the built-in ones) on the items of the menu and its submenus, see ApplyIconSet
+    void ApplyMenuIcons(HMENU menu) const;
     // sends an Enter to the stdin of the processes that are being run by DebugView++ (#293), returns false if there are none
     bool SendEnterToProcesses();
     void OnDropped(std::wstring uri);
@@ -656,6 +675,11 @@ private:
     void SaveIconSetSetting();
     bool ApplyIconSet(const std::wstring& name);
     void ApplyDefaultIconSet();
+    bool BuildIcons(const std::optional<std::filesystem::path>& iconDir);
+    int IconPixelSize() const;
+    void FitToolbarBand();
+    void ReapplyIconSet();
+    void DestroyMenuBitmaps();
     void DestroyIconSetImages();
     LRESULT OnInitMenuPopup(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
     void OnIconSetDefault(UINT uNotifyCode, int nID, CWindow wndCtl);
@@ -703,9 +727,11 @@ private:
     CDarkStatusBarCtrl m_statusBar;
     HBRUSH m_statusBarBrush = nullptr;
     HIMAGELIST m_builtinImages = nullptr;  // liste d'images creee par WTL pour la toolbar (propriete de la frame)
-    HIMAGELIST m_customImages = nullptr;   // liste du jeu d'icones actif (nullptr = jeu embarque)
+    HIMAGELIST m_customImages = nullptr;   // liste d'images en place dans la toolbar (a la taille IconPixelSize, jeu actif ou icones embarquees mises a l'echelle)
+    std::map<UINT, HBITMAP> m_menuBitmaps; // cache des icones des menus : id de commande -> DIB 32 bits alpha premultiplie (proprietaire)
     std::wstring m_requestedIconSet;       // jeu demande (registre) ; vide = Default
     std::wstring m_appliedIconSet;         // jeu reellement en place ; vide = Default
+    ThemeKind m_iconSetKind = ThemeKind::Light; // mode pour lequel le jeu en place a ete resolu (variantes dark/light)
     HMENU m_iconSetMenu = nullptr;         // popup View > Themes > Icon Set
     std::vector<std::wstring> m_menuIconSets; // jeux listes a la derniere ouverture du menu
     bool m_importing = false;
@@ -715,6 +741,7 @@ private:
         ToolbarIconSet::Roots roots;
         std::wstring name;
         std::vector<std::wstring> expected;
+        std::vector<std::wstring> optional; // menu icons
         std::atomic<bool> cancel{false};
         HWND hwnd = nullptr;
     };

@@ -351,6 +351,7 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     m_cmdBar.AttachMenu(GetMenu());
     m_iconSetMenu = FindPopupContaining(GetMenu(), ID_ICONSET_DEFAULT);
     m_cmdBar.LoadImages(IDR_MAINFRAME);
+    m_cmdBar.m_onMenuPopup = [this](HMENU menu) { ApplyMenuIcons(menu); };
     SetMenu(nullptr); // disable second menu bar
 
     CreateSimpleReBar(ATL_SIMPLE_REBAR_NOBORDER_STYLE);
@@ -412,15 +413,14 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     try
     {
         LoadIconSetSetting();
-        if (!m_requestedIconSet.empty() && !ApplyIconSet(m_requestedIconSet))
-            m_appliedIconSet.clear();
+        if (m_requestedIconSet.empty() || !ApplyIconSet(m_requestedIconSet))
+            ApplyDefaultIconSet(); // aussi le jeu embarque : il est mis a la taille du DPI
     }
     catch (...)
     {
         m_appliedIconSet.clear();
     }
 
-    // Ouvrir "What's New" après que la fenêtre principale soit visible
     // Premier refresh du theme ICI, avant le premier ShowWindow de Main() : le message
     // poste par Attach() ne serait traite qu'apres, d'ou un flash blanc au demarrage.
     // Tous les controles existent. ConsumeRefresh() remet m_pending a false : le message
@@ -430,6 +430,7 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
         OnThemeRefresh(WM_APP_THEME_REFRESH, 0, 0, handled);
     }
 
+    // Ouvrir "What's New" après que la fenêtre principale soit visible
     if (m_showWhatsNew)
         SetTimer(kWhatsNewTimer, 500);
 
@@ -751,6 +752,7 @@ void CMainFrame::OnContextMenu(HWND hWnd, CPoint pt)
         menuPopup.EnableMenuItem(ID_VIEW_CLOSE, MF_BYCOMMAND | MF_GRAYED);
     }
 
+    ApplyMenuIcons(menuPopup);
     menuPopup.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, *this);
 }
 
@@ -933,6 +935,7 @@ void CMainFrame::OnDpiChanged(UINT dpiX, UINT /*dpiY*/, PRECT pRect)
     {
         GetView(i).OnDpiChanged(oldDpi, m_dpi);
     }
+    ReapplyIconSet(); // the icons are loaded at the size of the DPI
 }
 
 void CMainFrame::LoadWindowPlacement()
@@ -1237,25 +1240,101 @@ void CMainFrame::SaveIconSetSetting()
         reg.SetStringValue(L"IconSet", m_requestedIconSet.c_str());
 }
 
-// Builds a 32-bit image list from the icon set (one image per non-separator button, at index iBitmap) and installs it
-// in the main toolbar. Nothing is modified on failure. Never throws.
-bool CMainFrame::ApplyIconSet(const std::wstring& name)
+namespace {
+
+struct IconDeleter
+{
+    void operator()(HICON icon) const { DestroyIcon(icon); }
+};
+using IconPtr = std::unique_ptr<std::remove_pointer_t<HICON>, IconDeleter>;
+
+// A 32-bit premultiplied alpha bitmap (what a menu item wants) with the icon, nullptr on failure.
+HBITMAP IconToMenuBitmap(HICON icon, int size)
+{
+    BITMAPINFO info = {};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = size;
+    info.bmiHeader.biHeight = -size; // top-down
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    HDC dc = CreateCompatibleDC(nullptr);
+    void* bits = nullptr;
+    HBITMAP bitmap = dc != nullptr ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    if (bitmap == nullptr)
+    {
+        if (dc != nullptr)
+            DeleteDC(dc);
+        return nullptr;
+    }
+    const size_t count = static_cast<size_t>(size) * static_cast<size_t>(size);
+    auto* pixels = static_cast<uint32_t*>(bits);
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    memset(bits, 0, count * sizeof(uint32_t));
+    DrawIconEx(dc, 0, 0, icon, size, size, 0, nullptr, DI_NORMAL);
+    const bool hasAlpha = std::any_of(pixels, pixels + count, [](uint32_t p) { return (p >> 24) != 0; });
+    if (!hasAlpha)
+    {
+        // an icon without alpha channel (the built-in ones): opaque where its mask says so, the mask is black there
+        std::vector<uint32_t> colors(pixels, pixels + count);
+        memset(bits, 0, count * sizeof(uint32_t));
+        DrawIconEx(dc, 0, 0, icon, size, size, 0, nullptr, DI_MASK);
+        for (size_t i = 0; i < count; ++i)
+            pixels[i] = (pixels[i] & 0x00FFFFFF) == 0 ? (colors[i] | 0xFF000000) : 0;
+    }
+    GdiFlush();
+    SelectObject(dc, old);
+    DeleteDC(dc);
+    return bitmap;
+}
+
+} // namespace
+
+int CMainFrame::IconPixelSize() const
+{
+    return Win32::GetSmallIconSize(m_dpi);
+}
+
+// The size of the icons follows the DPI: after a size change the toolbar buttons and the band of the rebar that holds them
+// must be resized, or the buttons are clipped.
+void CMainFrame::FitToolbarBand()
+{
+    ::SendMessage(m_hWndMainToolBar, TB_AUTOSIZE, 0, 0);
+    const DWORD buttonSize = static_cast<DWORD>(::SendMessage(m_hWndMainToolBar, TB_GETBUTTONSIZE, 0, 0));
+    CReBarCtrl rebar(m_hWndToolBar);
+    for (UINT i = 0; i < rebar.GetBandCount(); ++i)
+    {
+        REBARBANDINFO band = {};
+        band.cbSize = sizeof(band);
+        band.fMask = RBBIM_CHILD | RBBIM_CHILDSIZE;
+        if (rebar.GetBandInfo(i, &band) && band.hwndChild == m_hWndMainToolBar)
+        {
+            band.fMask = RBBIM_CHILDSIZE;
+            band.cyMinChild = HIWORD(buttonSize);
+            band.cyChild = band.cyMinChild;
+            rebar.SetBandInfo(i, &band);
+            break;
+        }
+    }
+    UpdateLayout();
+}
+
+// Builds, at the size of the DPI, the image list of the toolbar (one image per non-separator button, at index iBitmap) and
+// the bitmaps of the menus, from the icons of iconDir (nullopt = built-in icons only), and installs them. The icon file of a
+// command that has none gives the built-in icon of the command, when it has one. Nothing is modified on failure.
+bool CMainFrame::BuildIcons(const std::optional<std::filesystem::path>& iconDir)
 {
     HIMAGELIST himl = nullptr;
+    std::map<UINT, HBITMAP> bitmaps;
     try
     {
         if (!::IsWindow(m_hWndMainToolBar) || m_builtinImages == nullptr)
             return false;
-        const auto setDir = ToolbarIconSet::ResolveSetDir(GetIconSetRoots(), name);
-        if (!setDir)
-            return false;
-
-        int width = 16;
-        int height = 16;
-        ImageList_GetIconSize(m_builtinImages, &width, &height);
+        const int size = IconPixelSize();
 
         // iBitmap -> command id, separators excluded (their iBitmap is a width, not an image index)
         std::map<int, UINT> commandByImage;
+        std::map<UINT, int> imageByCommand;
         const int buttonCount = static_cast<int>(::SendMessage(m_hWndMainToolBar, TB_BUTTONCOUNT, 0, 0));
         for (int i = 0; i < buttonCount; ++i)
         {
@@ -1265,48 +1344,67 @@ bool CMainFrame::ApplyIconSet(const std::wstring& name)
             if ((button.fsStyle & TBSTYLE_SEP) != 0)
                 continue;
             commandByImage[button.iBitmap] = static_cast<UINT>(button.idCommand);
+            imageByCommand[static_cast<UINT>(button.idCommand)] = button.iBitmap;
         }
         if (commandByImage.empty())
             return false;
         const int imageCount = commandByImage.rbegin()->first + 1;
 
-        himl = ImageList_Create(width, height, ILC_COLOR32, imageCount, 0);
-        if (himl == nullptr)
-            return false;
-
-        for (int index = 0; index < imageCount; ++index)
-        {
-            HICON icon = nullptr;
-            const auto it = commandByImage.find(index);
-            if (it != commandByImage.end())
+        // built-in icons are 16 px, masked (no alpha): converted to ARGB, then stretched to the size
+        auto builtinIcon = [&](int index) -> IconPtr { return IconPtr(Win32::MaskedImageToArgbIcon(m_builtinImages, index, size)); };
+        auto commandIcon = [&](UINT id) -> IconPtr {
+            if (iconDir)
             {
-                if (const wchar_t* iconName = IconNameForCommand(it->second))
+                if (const wchar_t* iconName = IconNameForCommand(id))
                 {
-                    if (const auto path = ToolbarIconSet::ResolveIcon(*setDir, iconName))
-                        icon = static_cast<HICON>(LoadImageW(nullptr, path->c_str(), IMAGE_ICON, width, height, LR_LOADFROMFILE));
+                    if (const auto path = ToolbarIconSet::ResolveIcon(*iconDir, iconName))
+                    {
+                        IconPtr icon(static_cast<HICON>(LoadImageW(nullptr, path->c_str(), IMAGE_ICON, size, size, LR_LOADFROMFILE)));
+                        if (icon)
+                            return icon;
+                    }
                 }
             }
-            if (icon == nullptr)
-                icon = ImageList_GetIcon(m_builtinImages, index, ILD_NORMAL); // fallback: the built-in icon of the same button
-            if (icon == nullptr)
-            {
-                ImageList_Destroy(himl);
-                return false;
-            }
-            const int added = ImageList_AddIcon(himl, icon);
-            DestroyIcon(icon);
-            if (added < 0)
+            const auto it = imageByCommand.find(id);
+            return it != imageByCommand.end() ? builtinIcon(it->second) : IconPtr();
+        };
+
+        himl = ImageList_Create(size, size, ILC_COLOR32, imageCount, 0);
+        if (himl == nullptr)
+            return false;
+        for (int index = 0; index < imageCount; ++index)
+        {
+            const auto it = commandByImage.find(index);
+            IconPtr icon = it != commandByImage.end() ? commandIcon(it->second) : builtinIcon(index);
+            if (!icon || ImageList_AddIcon(himl, icon.get()) < 0)
             {
                 ImageList_Destroy(himl);
                 return false;
             }
         }
 
+        for (const auto* commands : {&GetIconCommands(), &GetMenuIconCommands()})
+        {
+            for (const auto& command : *commands)
+            {
+                if (const IconPtr icon = commandIcon(command.id))
+                {
+                    if (HBITMAP bitmap = IconToMenuBitmap(icon.get(), size))
+                        bitmaps[command.id] = bitmap;
+                }
+            }
+        }
+
+        ::SendMessage(m_hWndMainToolBar, TB_SETBITMAPSIZE, 0, MAKELPARAM(size, size));
         ::SendMessage(m_hWndMainToolBar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(himl));
         if (m_customImages != nullptr)
             ImageList_Destroy(m_customImages); // only after the new list is installed
         m_customImages = himl;
-        m_appliedIconSet = name;
+        himl = nullptr;
+        DestroyMenuBitmaps();
+        m_menuBitmaps = std::move(bitmaps);
+        bitmaps.clear();
+        FitToolbarBand();
         ::InvalidateRect(m_hWndMainToolBar, nullptr, TRUE);
         return true;
     }
@@ -1314,23 +1412,73 @@ bool CMainFrame::ApplyIconSet(const std::wstring& name)
     {
         if (himl != nullptr)
             ImageList_Destroy(himl);
+        for (const auto& bitmap : bitmaps)
+            DeleteObject(bitmap.second);
+        return false;
+    }
+}
+
+bool CMainFrame::ApplyIconSet(const std::wstring& name)
+{
+    try
+    {
+        const auto setDir = ToolbarIconSet::ResolveSetDir(GetIconSetRoots(), name);
+        if (!setDir)
+            return false;
+        // Jeu double (dark/light) : variante du mode courant ; sans variante (ou en High Contrast) = icones embarquees.
+        const ThemeKind kind = ThemeManager::Get().Kind();
+        if (!BuildIcons(ToolbarIconSet::ResolveVariantDir(*setDir, kind)))
+            return false;
+        m_appliedIconSet = name;
+        m_iconSetKind = kind;
+        return true;
+    }
+    catch (...)
+    {
         return false;
     }
 }
 
 void CMainFrame::ApplyDefaultIconSet()
 {
-    if (::IsWindow(m_hWndMainToolBar) && m_builtinImages != nullptr)
-    {
-        ::SendMessage(m_hWndMainToolBar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(m_builtinImages));
-        ::InvalidateRect(m_hWndMainToolBar, nullptr, TRUE);
-    }
-    if (m_customImages != nullptr)
-    {
-        ImageList_Destroy(m_customImages);
-        m_customImages = nullptr;
-    }
+    BuildIcons(std::nullopt);
     m_appliedIconSet.clear();
+}
+
+// The DPI changed: same set, same variant, new size. A set that cannot be loaded anymore gives way to the built-in icons.
+void CMainFrame::ReapplyIconSet()
+{
+    if (m_appliedIconSet.empty() || !ApplyIconSet(m_appliedIconSet))
+        ApplyDefaultIconSet();
+}
+
+void CMainFrame::DestroyMenuBitmaps()
+{
+    for (const auto& bitmap : m_menuBitmaps)
+        DeleteObject(bitmap.second);
+    m_menuBitmaps.clear();
+}
+
+// Sets the cached bitmap of every item whose command has one, in the menu and recursively in its submenus. The other items are
+// left as they are.
+void CMainFrame::ApplyMenuIcons(HMENU menu) const
+{
+    if (menu == nullptr || m_menuBitmaps.empty())
+        return;
+    const int count = ::GetMenuItemCount(menu);
+    for (int i = 0; i < count; ++i)
+    {
+        if (HMENU submenu = ::GetSubMenu(menu, i))
+            ApplyMenuIcons(submenu);
+        const auto it = m_menuBitmaps.find(::GetMenuItemID(menu, i));
+        if (it == m_menuBitmaps.end())
+            continue;
+        MENUITEMINFOW info = {};
+        info.cbSize = sizeof(info);
+        info.fMask = MIIM_BITMAP;
+        info.hbmpItem = it->second;
+        ::SetMenuItemInfoW(menu, static_cast<UINT>(i), TRUE, &info);
+    }
 }
 
 // Called from OnDestroy: the toolbar child still exists, so detach the lists before destroying them.
@@ -1348,8 +1496,8 @@ void CMainFrame::DestroyIconSetImages()
         ImageList_Destroy(m_builtinImages);
         m_builtinImages = nullptr;
     }
+    DestroyMenuBitmaps();
 }
-
 // Rebuilds the "Icon Set" submenu each time it opens. Always lets the message through: CUpdateUI and the command bar
 // rely on it to refresh the checks and grays of every other menu.
 LRESULT CMainFrame::OnInitMenuPopup(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& bHandled)
@@ -1447,6 +1595,8 @@ void CMainFrame::OnIconSetAddArchive(UINT /*uNotifyCode*/, int /*nID*/, CWindow 
         job->name = name;
         for (const auto& command : GetIconCommands())
             job->expected.push_back(command.name);
+        for (const auto& command : GetMenuIconCommands())
+            job->optional.push_back(command.name);
         job->hwnd = m_hWnd;
         m_importJob = job;
         m_importing = true;
@@ -1456,7 +1606,7 @@ void CMainFrame::OnIconSetAddArchive(UINT /*uNotifyCode*/, int /*nID*/, CWindow 
             outcome->name = job->name;
             try
             {
-                outcome->result = ImportArchive(job->archive, job->roots, job->name, job->expected, job->cancel);
+                outcome->result = ImportArchive(job->archive, job->roots, job->name, job->expected, job->cancel, job->optional);
             }
             catch (...)
             {
@@ -1505,7 +1655,7 @@ LRESULT CMainFrame::OnIconSetImported(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM l
     }
     if (!result.missing.empty())
     {
-        message += L"\n\n" + std::to_wstring(result.imported) + L" of " + std::to_wstring(result.imported + result.missing.size()) +
+        message += L"\n\n" + std::to_wstring(result.imported - result.importedOptional) + L" of " + std::to_wstring(result.imported - result.importedOptional + result.missing.size()) +
                    L" icons imported; the others use the built-in icons.";
     }
     MessageBox(message.c_str(), L"DebugView++", MB_ICONINFORMATION | MB_OK);
@@ -2249,6 +2399,10 @@ LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
     // on evite alors un refresh complet + redraw synchrone inutiles a chaque focus.
     if (!ThemeManager::Get().ConsumeRefresh())
         return 0;
+
+    // Jeu d'icones a variantes dark/light : recharger la variante du nouveau mode (no-op si le mode n'a pas change).
+    if (!m_appliedIconSet.empty() && ThemeManager::Get().Kind() != m_iconSetKind)
+        ApplyIconSet(m_appliedIconSet);
 
     // Toutes les vues — actives et inactives
     for (int i = 0; i < GetViewCount(); ++i)

@@ -2,11 +2,15 @@
 
 ## v1.31.9.0 — 2026-10-19
 
-### Fixes
+### Light/dark icon sets
 
-- **Fix**: startup no longer flashes white in the dark theme.
-
-## v1.31.8.0 — 2026-10-16
+- An icon set can contain a **`dark`** and/or **`light`** sub-folder (any letter case), each with the `ID_*.ico` series: the menu entry is named after the folder and the toolbar shows the variant of the current theme.
+- The variant is reloaded immediately when the theme changes (**Auto**, **Always Dark**, **Always Light** or the Windows setting), without a restart.
+- As soon as a folder contains `dark` or `light`, the icons at its root are ignored. When the variant of the current mode is missing, or in high contrast, the built-in icons are used; a simple set (`ID_*.ico` at the root) is still used in every mode.
+- Importing a ZIP/7z archive puts the `dark/ID_*.ico` and `light/ID_*.ico` entries (optionally under a single wrapper folder) into the matching sub-folders, the others at the root. Paths containing `..` are skipped.
+- The "N of M icons imported" message counts, for each variant present in the archive (root, ``dark``, ``light``), the 15 toolbar icons; menu icons are optional and are never reported as missing.
+- Icons are also shown in **all menus** (menu bar and context menus), with the same `ID_<COMMAND>.ico` naming as the toolbar (for example `ID_APP_EXIT.ico`); these icons are optional: without a file, a command keeps its built-in icon if it has one, otherwise none.
+- The icon size follows the display scaling (DPI), for the toolbar and the menus alike, built-in icons included; an icon that only has a 16 px image is simply resized.
 
 ### Merge with remote 1.30
 
@@ -16,6 +20,12 @@
 - Boost.Test is replaced by GoogleTest.
 - Copying a view keeps the Quick Filter.
 - The status bar shows the "Log" pane.
+
+### Fixes
+
+- **Fix**: startup no longer flashes white in the dark theme.
+
+## v1.31.8.0 — 2026-10-16
 
 ### Toolbar icon sets
 

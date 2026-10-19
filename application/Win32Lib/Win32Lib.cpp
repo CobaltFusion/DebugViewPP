@@ -14,12 +14,16 @@
 #include "comdef.h"
 #include <clocale>
 #include <cstdlib>
+#include <cmath>
+#include <algorithm>
+#include <cstdint>
 
 #ifdef DACL_MODIFY
 #include <AccCtrl.h>
 #endif
 
 #pragma comment(lib, "advapi32.lib") // SetPrivilege
+#pragma comment(lib, "comctl32.lib") // ImageList_*
 
 namespace fusion {
 namespace Win32 {
@@ -584,6 +588,136 @@ UINT GetDpiForWindow(HWND hWnd)
         ::ReleaseDC(nullptr, hdc);
     }
     return systemDpi > 0 ? static_cast<UINT>(systemDpi) : DefaultDpi;
+}
+
+int GetSmallIconSize(UINT dpi)
+{
+    // GetSystemMetricsForDpi exists since Windows 10 1607
+    using GetSystemMetricsForDpiFn = int(WINAPI*)(int, UINT);
+    static const auto getSystemMetricsForDpi =
+        reinterpret_cast<GetSystemMetricsForDpiFn>(::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetSystemMetricsForDpi"));
+    const int size = getSystemMetricsForDpi != nullptr ? getSystemMetricsForDpi(SM_CXSMICON, dpi) : ScaleToDpi(::GetSystemMetrics(SM_CXSMICON), dpi);
+    return size > 0 ? size : 16;
+}
+
+namespace {
+
+HBITMAP CreateTopDownDib32(HDC dc, int width, int height, uint32_t** pixels)
+{
+    BITMAPINFO info = {};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    *pixels = static_cast<uint32_t*>(bits);
+    return bitmap;
+}
+
+} // namespace
+
+HICON MaskedImageToArgbIcon(HIMAGELIST himl, int index, int size)
+{
+    int cx = 0;
+    int cy = 0;
+    if (himl == nullptr || size <= 0 || !ImageList_GetIconSize(himl, &cx, &cy) || cx <= 0 || cy <= 0)
+        return nullptr;
+
+    HDC dc = CreateCompatibleDC(nullptr);
+    uint32_t* onBlack = nullptr;
+    uint32_t* onWhite = nullptr;
+    HBITMAP bitmapBlack = dc != nullptr ? CreateTopDownDib32(dc, cx, cy, &onBlack) : nullptr;
+    HBITMAP bitmapWhite = dc != nullptr ? CreateTopDownDib32(dc, cx, cy, &onWhite) : nullptr;
+    HICON icon = nullptr;
+    if (bitmapBlack != nullptr && bitmapWhite != nullptr)
+    {
+        const size_t count = static_cast<size_t>(cx) * static_cast<size_t>(cy);
+        // The mask is not readable directly: draw the image over black, then over white. A pixel that differs is transparent.
+        HGDIOBJ old = SelectObject(dc, bitmapBlack);
+        memset(onBlack, 0, count * sizeof(uint32_t));
+        ImageList_Draw(himl, index, dc, 0, 0, ILD_NORMAL);
+        SelectObject(dc, bitmapWhite);
+        memset(onWhite, 0xFF, count * sizeof(uint32_t));
+        ImageList_Draw(himl, index, dc, 0, 0, ILD_NORMAL);
+        GdiFlush();
+        SelectObject(dc, old);
+
+        // premultiplied float source (alpha is 0 or 1), then bilinear resampling, then straight alpha for the icon
+        struct Pixel
+        {
+            float a, r, g, b;
+        };
+        std::vector<Pixel> source(count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            const bool opaque = (onBlack[i] & 0x00FFFFFF) == (onWhite[i] & 0x00FFFFFF);
+            const uint32_t p = onBlack[i];
+            source[i] = opaque ? Pixel{1.0f, static_cast<float>((p >> 16) & 0xFF), static_cast<float>((p >> 8) & 0xFF), static_cast<float>(p & 0xFF)}
+                               : Pixel{0.0f, 0.0f, 0.0f, 0.0f};
+        }
+
+        uint32_t* target = nullptr;
+        HBITMAP color = CreateTopDownDib32(dc, size, size, &target);
+        std::vector<BYTE> maskBits(static_cast<size_t>((size + 15) / 16) * 2 * static_cast<size_t>(size), 0);
+        HBITMAP mask = CreateBitmap(size, size, 1, 1, maskBits.data());
+        if (color != nullptr && mask != nullptr)
+        {
+            for (int y = 0; y < size; ++y)
+            {
+                const float sy = (static_cast<float>(y) + 0.5f) * static_cast<float>(cy) / static_cast<float>(size) - 0.5f;
+                const int y0 = static_cast<int>(std::floor(sy));
+                const float fy = sy - static_cast<float>(y0);
+                for (int x = 0; x < size; ++x)
+                {
+                    const float sx = (static_cast<float>(x) + 0.5f) * static_cast<float>(cx) / static_cast<float>(size) - 0.5f;
+                    const int x0 = static_cast<int>(std::floor(sx));
+                    const float fx = sx - static_cast<float>(x0);
+                    Pixel sum = {};
+                    for (int j = 0; j < 2; ++j)
+                    {
+                        for (int i = 0; i < 2; ++i)
+                        {
+                            const int px = std::clamp(x0 + i, 0, cx - 1);
+                            const int py = std::clamp(y0 + j, 0, cy - 1);
+                            const float w = (i != 0 ? fx : 1.0f - fx) * (j != 0 ? fy : 1.0f - fy);
+                            const Pixel& s = source[static_cast<size_t>(py) * static_cast<size_t>(cx) + static_cast<size_t>(px)];
+                            sum.a += w * s.a;
+                            sum.r += w * s.r * s.a;
+                            sum.g += w * s.g * s.a;
+                            sum.b += w * s.b * s.a;
+                        }
+                    }
+                    uint32_t out = 0;
+                    if (sum.a > 0.0f)
+                    {
+                        auto channel = [&](float v) { return static_cast<uint32_t>(std::clamp(v / sum.a + 0.5f, 0.0f, 255.0f)); };
+                        const uint32_t alpha = static_cast<uint32_t>(std::clamp(sum.a * 255.0f + 0.5f, 0.0f, 255.0f));
+                        out = (alpha << 24) | (channel(sum.r) << 16) | (channel(sum.g) << 8) | channel(sum.b);
+                    }
+                    target[static_cast<size_t>(y) * static_cast<size_t>(size) + static_cast<size_t>(x)] = out;
+                }
+            }
+            ICONINFO info = {};
+            info.fIcon = TRUE;
+            info.hbmColor = color;
+            info.hbmMask = mask;
+            icon = CreateIconIndirect(&info);
+        }
+        if (color != nullptr)
+            DeleteObject(color);
+        if (mask != nullptr)
+            DeleteObject(mask);
+    }
+    if (bitmapBlack != nullptr)
+        DeleteObject(bitmapBlack);
+    if (bitmapWhite != nullptr)
+        DeleteObject(bitmapWhite);
+    if (dc != nullptr)
+        DeleteDC(dc);
+    return icon;
 }
 
 int ScaleToDpi(int pixelsAt96Dpi, UINT dpi)

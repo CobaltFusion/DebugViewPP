@@ -581,6 +581,7 @@ void CLogView::OnContextMenu(HWND /*hWnd*/, CPoint pt)
     menuContext.LoadMenu(menuId);
     CMenuHandle menuPopup(menuContext.GetSubMenu(0));
     ClientToScreen(&pt);
+    m_mainFrame.ApplyMenuIcons(menuPopup);
     menuPopup.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, m_mainFrame);
 }
 
