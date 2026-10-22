@@ -59,6 +59,7 @@ public:
     void OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnTimer(UINT_PTR nIDEvent);
     void OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
+    void OnDpiChanged(UINT oldDpi, UINT newDpi); // rescales the font and the controls
 
 private:
     static constexpr UINT_PTR kFindDebounceTimerId = 43;
@@ -67,6 +68,7 @@ private:
     void UpdateButtonStates(bool hasMatch);
 
     CMainFrame& m_mainFrame;
+    CFont m_font; // set by OnDpiChanged, the font of the template until then
     // Mirrors the enabled state of IDC_NEXT/IDC_PREVIOUS: IDOK (Enter key) also
     // routes to OnNext regardless of EnableWindow, so it must be gated here too.
     bool m_hasMatch = false;

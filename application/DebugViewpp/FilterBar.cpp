@@ -7,6 +7,7 @@
 #include "resource.h"
 #include "MainFrame.h"
 #include "FilterBar.h"
+#include "DialogDpi.h"
 #include "CobaltFusion/Str.h"
 #include "DebugViewppLib/Regex.h"
 
@@ -54,6 +55,11 @@ void CFilterBar::OnDestroy()
     CMessageLoop* pLoop = _Module.GetMessageLoop();
     if (pLoop != nullptr)
         pLoop->RemoveMessageFilter(this);
+}
+
+void CFilterBar::OnDpiChanged(UINT oldDpi, UINT newDpi)
+{
+    RescaleDialogForDpi(*this, m_font, oldDpi, newDpi);
 }
 
 void CFilterBar::OnThemeApplied()

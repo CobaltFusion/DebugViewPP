@@ -372,6 +372,10 @@ void CLogView::OnDpiChanged(UINT oldDpi, UINT newDpi)
         item.column.cx = Win32::ScaleBetweenDpi(item.column.cx, oldDpi, newDpi);
     }
     UpdateColumns();
+    // The height of the header follows its font and the metrics of the DPI: give it the (already scaled) font of the list and lay the
+    // list out again (SetFont does) now that the columns and the size of the view are the new ones.
+    GetHeader().SetFont(GetFont());
+    SetFont(GetFont());
     Invalidate();
 }
 

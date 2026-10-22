@@ -1185,6 +1185,21 @@ TEST(DebugViewPlusPlusTest, DpiScaling)
     EXPECT_EQ((Win32::ScaleBetweenDpi(-12, 96, 144)), -18); // the height of a font is negative
     EXPECT_EQ((Win32::ScaleBetweenDpi(60, 0, 144)), 60); // an unknown DPI does not scale
 
+    const RECT scaled = Win32::ScaleRectBetweenDpi(RECT{10, 20, 70, 80}, 96, 192);
+    EXPECT_EQ(scaled.left, 20);
+    EXPECT_EQ(scaled.top, 40);
+    EXPECT_EQ(scaled.right, 140);
+    EXPECT_EQ(scaled.bottom, 160);
+    const RECT touching = Win32::ScaleRectBetweenDpi(RECT{0, 0, 33, 33}, 192, 120); // the edges are scaled: rectangles that touch still touch
+    EXPECT_EQ(touching.right, Win32::ScaleBetweenDpi(33, 192, 120));
+
+    NONCLIENTMETRICSW metrics = {};
+    ASSERT_TRUE(Win32::GetNonClientMetricsForDpi(192, metrics));
+    NONCLIENTMETRICSW metrics96 = {};
+    ASSERT_TRUE(Win32::GetNonClientMetricsForDpi(96, metrics96));
+    EXPECT_LT(metrics.lfMenuFont.lfHeight, metrics96.lfMenuFont.lfHeight); // negative heights: the font is bigger at 192 DPI
+    EXPECT_NEAR(metrics.lfMenuFont.lfHeight, 2 * metrics96.lfMenuFont.lfHeight, 1);
+
     // there is always a DPI, also without a window
     EXPECT_GE(Win32::GetDpiForWindow(nullptr), 48u);
     EXPECT_GE(Win32::GetDpiForWindow(::GetDesktopWindow()), 48u);

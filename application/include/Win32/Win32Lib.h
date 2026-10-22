@@ -244,6 +244,11 @@ HICON MaskedImageToArgbIcon(HIMAGELIST himl, int index, int size);
 HBITMAP IconToArgbBitmap(HICON icon, int size);
 int GetSmallIconSize(UINT dpi); // SM_CXSMICON at that DPI (GetSystemMetricsForDpi), scaled from the 96 DPI value on older Windows
 int ScaleBetweenDpi(int pixels, UINT fromDpi, UINT toDpi);
+RECT ScaleRectBetweenDpi(const RECT& rect, UINT fromDpi, UINT toDpi); // every edge scaled, so rectangles that touch still touch
+// The system fonts at the DPI of a window (SystemParametersInfoForDpi, Windows 10 1607); the system DPI values scaled to dpi on older Windows.
+// A live scaling change does not change the system DPI of a running process, so SystemParametersInfo gives fonts of the old scaling.
+bool GetNonClientMetricsForDpi(UINT dpi, NONCLIENTMETRICSW& metrics);
+bool GetIconTitleFontForDpi(UINT dpi, LOGFONTW& font);
 
 struct WaitResult
 {

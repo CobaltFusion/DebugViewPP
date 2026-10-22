@@ -209,6 +209,7 @@ class CDarkCommandBarCtrl : public CCommandBarCtrlImpl<CDarkCommandBarCtrl>
 public:
     // Called after WTL has set its own menu bitmaps on a popup (it overwrites every item that is not a toolbar command), to put the icons of the icon set.
     std::function<void(HMENU)> m_onMenuPopup;
+    UINT m_dpi = 0; // 0: the DPI of the window
 
     BEGIN_MSG_MAP(CDarkCommandBarCtrl)
         MESSAGE_HANDLER(WM_INITMENUPOPUP, OnInitMenuPopupIcons)
@@ -222,6 +223,51 @@ public:
         ALT_MSG_MAP(3)
             CHAIN_MSG_MAP_ALT(CCommandBarCtrlImpl<CDarkCommandBarCtrl>, 3)
     END_MSG_MAP()
+
+    // The menu font of WTL comes from SystemParametersInfo, which gives the values of the system DPI: after a live change of the
+    // scaling (or on a monitor with another scaling) it is the font of the old scaling. Called by WTL on creation and when the
+    // settings change: the font of the DPI of the window (m_dpi when it is set) replaces it, and the bar is resized to it.
+    void GetSystemSettings()
+    {
+        CCommandBarCtrlImpl<CDarkCommandBarCtrl>::GetSystemSettings();
+        NONCLIENTMETRICSW metrics = {};
+        if (!Win32::GetNonClientMetricsForDpi(m_dpi != 0 ? m_dpi : Win32::GetDpiForWindow(m_hWnd), metrics))
+            return;
+        LOGFONT current = {};
+        if (m_fontMenu.m_hFont != nullptr)
+            m_fontMenu.GetLogFont(current);
+        if (current.lfHeight != metrics.lfMenuFont.lfHeight || lstrcmp(current.lfFaceName, metrics.lfMenuFont.lfFaceName) != 0)
+        {
+            HFONT font = ::CreateFontIndirectW(&metrics.lfMenuFont);
+            if (font == nullptr)
+                return;
+            if (m_fontMenu.m_hFont != nullptr)
+                m_fontMenu.DeleteObject();
+            m_fontMenu.Attach(font);
+            SetFont(m_fontMenu);
+            AddStrings(_T("NS\0")); // for proper item height, as WTL does
+            AutoSize();
+        }
+        // also when the font is the one WTL just set from the system settings: the widths of the buttons (the titles of the menus, BTNS_AUTOSIZE) are not recomputed for the new font, setting their text again does it
+        const int buttons = GetButtonCount();
+        for (int i = 0; i < buttons; ++i)
+        {
+            TBBUTTON button = {};
+            TCHAR text[_nMaxMenuItemTextLength] = {};
+            if (!GetButton(i, &button) || GetButtonText(button.idCommand, text) < 0)
+                continue;
+            TBBUTTONINFO info = {sizeof(info), TBIF_TEXT};
+            info.pszText = text;
+            SetButtonInfo(button.idCommand, &info);
+        }
+    }
+
+    // The window moved to a monitor with another scaling (or the scaling changed): dpi is the new one.
+    void SetDpi(UINT dpi)
+    {
+        m_dpi = dpi;
+        GetSystemSettings();
+    }
 
     // The popups of the menu bar are tracked by this window, the context menus by the frame: the message arrives here in both cases.
     LRESULT OnInitMenuPopupIcons(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
@@ -284,10 +330,37 @@ public:
     LRESULT OnDarkSettingChange(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         CDotNetTabCtrlImpl<CDarkTabCtrl, SelectedTabItem>::OnSettingChange(uMsg, wParam, lParam, bHandled);
+        if (m_dpi != 0)
+            ApplyDpiFont(); // the base class takes the font of the system DPI
         if (ThemeManager::Get().IsDark())
             RefreshThemeColors();
         bHandled = TRUE;
         return 0;
+    }
+
+    // The tab font (the icon title font, as in the base class) is the one of the DPI of the window, not of the system DPI that
+    // SystemParametersInfo gives (stale after a live change of the scaling). The caller recomputes the height of the tab area.
+    void SetDpi(UINT dpi)
+    {
+        m_dpi = dpi;
+        ApplyDpiFont();
+    }
+
+    void ApplyDpiFont()
+    {
+        LOGFONTW font = {};
+        if (!Win32::GetIconTitleFontForDpi(m_dpi, font))
+            return;
+        if (!m_font.IsNull())
+            m_font.DeleteObject();
+        if (!m_fontSel.IsNull())
+            m_fontSel.DeleteObject();
+        m_font.CreateFontIndirect(&font);
+        if (CTCS_BOLDSELECTEDTAB == (GetStyle() & CTCS_BOLDSELECTEDTAB))
+            font.lfWeight = FW_BOLD;
+        m_fontSel.CreateFontIndirect(&font);
+        UpdateLayout();
+        Invalidate();
     }
 
     void RefreshThemeColors()
@@ -303,6 +376,8 @@ public:
         if (IsWindow())
             Invalidate();
     }
+
+    UINT m_dpi = 0; // 0: not set, the base class takes the font of the system
 
     // Neutralise les biseaux 3D clairs (bordure de l'onglet actif, filet de separation
     // entre onglets inactifs, bandeau de jonction bas) pour un rendu plat coherent avec
@@ -678,6 +753,9 @@ private:
     bool BuildIcons(const std::optional<std::filesystem::path>& iconDir);
     int IconPixelSize() const;
     void FitToolbarBand();
+    void FitRebarBands();
+    void ScaleRebarBands(UINT oldDpi, UINT newDpi);
+    void ApplyDpiToChrome(UINT oldDpi);
     void ReapplyIconSet();
     void DestroyMenuBitmaps();
     void DestroyIconSetImages();
@@ -723,6 +801,7 @@ private:
     void RemoveDriver();
 
     CDarkCommandBarCtrl m_cmdBar;
+    CFont m_uiFont; // the font of the rebar and the status bar at the DPI of the window
     HWND m_hWndMainToolBar = nullptr; // toolbar d'icones (Open/Save/Pause/...), bande du ReBar distincte de m_hWndToolBar (le ReBar lui-meme)
     CDarkStatusBarCtrl m_statusBar;
     HBRUSH m_statusBarBrush = nullptr;

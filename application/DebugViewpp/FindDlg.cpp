@@ -6,6 +6,7 @@
 #include "resource.h"
 #include "MainFrame.h"
 #include "FindDlg.h"
+#include "DialogDpi.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -47,6 +48,11 @@ void CFindDlg::OnDestroy()
     { // shutdown bug found by PVS studio
         pLoop->RemoveMessageFilter(this);
     }
+}
+
+void CFindDlg::OnDpiChanged(UINT oldDpi, UINT newDpi)
+{
+    RescaleDialogForDpi(*this, m_font, oldDpi, newDpi);
 }
 
 void CFindDlg::OnNext(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)

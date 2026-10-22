@@ -765,6 +765,62 @@ int ScaleBetweenDpi(int pixels, UINT fromDpi, UINT toDpi)
     return fromDpi == 0 ? pixels : ::MulDiv(pixels, static_cast<int>(toDpi), static_cast<int>(fromDpi));
 }
 
+RECT ScaleRectBetweenDpi(const RECT& rect, UINT fromDpi, UINT toDpi)
+{
+    return {ScaleBetweenDpi(rect.left, fromDpi, toDpi), ScaleBetweenDpi(rect.top, fromDpi, toDpi), ScaleBetweenDpi(rect.right, fromDpi, toDpi),
+        ScaleBetweenDpi(rect.bottom, fromDpi, toDpi)};
+}
+
+namespace {
+
+// SystemParametersInfoForDpi exists since Windows 10 1607; before, the values of the system DPI are scaled to dpi
+bool SystemParametersForDpi(UINT action, UINT size, void* data, UINT dpi)
+{
+    using SystemParametersInfoForDpiFn = BOOL(WINAPI*)(UINT, UINT, PVOID, UINT, UINT);
+    static const auto systemParametersInfoForDpi =
+        reinterpret_cast<SystemParametersInfoForDpiFn>(::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "SystemParametersInfoForDpi"));
+    if (systemParametersInfoForDpi != nullptr)
+        return systemParametersInfoForDpi(action, size, data, 0, dpi) != FALSE;
+    return ::SystemParametersInfoW(action, size, data, 0) != FALSE;
+}
+
+void ScaleFromSystemDpi(LOGFONTW& font, UINT dpi)
+{
+    static const UINT systemDpi = GetDpiForWindow(nullptr);
+    font.lfHeight = ScaleBetweenDpi(font.lfHeight, systemDpi, dpi);
+}
+
+bool HasSystemParametersInfoForDpi()
+{
+    return ::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "SystemParametersInfoForDpi") != nullptr;
+}
+
+} // namespace
+
+bool GetNonClientMetricsForDpi(UINT dpi, NONCLIENTMETRICSW& metrics)
+{
+    metrics = {};
+    metrics.cbSize = sizeof(metrics);
+    if (!SystemParametersForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, dpi))
+        return false;
+    if (!HasSystemParametersInfoForDpi())
+    {
+        for (LOGFONTW* font : {&metrics.lfCaptionFont, &metrics.lfSmCaptionFont, &metrics.lfMenuFont, &metrics.lfStatusFont, &metrics.lfMessageFont})
+            ScaleFromSystemDpi(*font, dpi);
+    }
+    return true;
+}
+
+bool GetIconTitleFontForDpi(UINT dpi, LOGFONTW& font)
+{
+    font = {};
+    if (!SystemParametersForDpi(SPI_GETICONTITLELOGFONT, sizeof(font), &font, dpi))
+        return false;
+    if (!HasSystemParametersInfoForDpi())
+        ScaleFromSystemDpi(font, dpi);
+    return true;
+}
+
 bool SetPrivilege(const wchar_t* privilege, bool enablePrivilege)
 {
     HANDLE handle;

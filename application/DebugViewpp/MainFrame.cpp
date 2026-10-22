@@ -926,12 +926,14 @@ void CMainFrame::OnDpiChanged(UINT dpiX, UINT /*dpiY*/, PRECT pRect)
 
     m_logfont.lfHeight = Win32::ScaleBetweenDpi(m_logfont.lfHeight, oldDpi, m_dpi);
     SetLogFont();
-    int views = GetViewCount();
+    ReapplyIconSet(); // the icons are loaded at the size of the DPI
+    ApplyDpiToChrome(oldDpi);
+    // last: the views have their final size, the header is laid out for it
+    const int views = GetViewCount();
     for (int i = 0; i < views; ++i)
     {
         GetView(i).OnDpiChanged(oldDpi, m_dpi);
     }
-    ReapplyIconSet(); // the icons are loaded at the size of the DPI
 }
 
 void CMainFrame::LoadWindowPlacement()
@@ -1256,23 +1258,81 @@ int CMainFrame::IconPixelSize() const
 void CMainFrame::FitToolbarBand()
 {
     ::SendMessage(m_hWndMainToolBar, TB_AUTOSIZE, 0, 0);
-    const DWORD buttonSize = static_cast<DWORD>(::SendMessage(m_hWndMainToolBar, TB_GETBUTTONSIZE, 0, 0));
+    FitRebarBands();
+}
+
+// The toolbars (the menu bar and the buttons) are as high as their buttons, which follow the DPI: the band keeps the height it was
+// given for the old one otherwise and the buttons are clipped (or the band is too high).
+void CMainFrame::FitRebarBands()
+{
     CReBarCtrl rebar(m_hWndToolBar);
     for (UINT i = 0; i < rebar.GetBandCount(); ++i)
     {
         REBARBANDINFO band = {};
         band.cbSize = sizeof(band);
         band.fMask = RBBIM_CHILD | RBBIM_CHILDSIZE;
-        if (rebar.GetBandInfo(i, &band) && band.hwndChild == m_hWndMainToolBar)
-        {
-            band.fMask = RBBIM_CHILDSIZE;
-            band.cyMinChild = HIWORD(buttonSize);
-            band.cyChild = band.cyMinChild;
-            rebar.SetBandInfo(i, &band);
-            break;
-        }
+        if (!rebar.GetBandInfo(i, &band) || band.hwndChild == nullptr)
+            continue;
+        if (band.hwndChild != m_hWndMainToolBar && band.hwndChild != m_cmdBar.m_hWnd)
+            continue;
+        const int height = static_cast<int>(HIWORD(::SendMessage(band.hwndChild, TB_GETBUTTONSIZE, 0, 0)));
+        if (height <= 0)
+            continue;
+        band.fMask = RBBIM_CHILDSIZE;
+        band.cyMinChild = height;
+        band.cyChild = height;
+        rebar.SetBandInfo(i, &band);
     }
     UpdateLayout();
+}
+
+// The widths and heights of the bands were given in pixels of the old DPI (the children of the bands that are not toolbars, the
+// dialogs, are resized to the height of their band).
+void CMainFrame::ScaleRebarBands(UINT oldDpi, UINT newDpi)
+{
+    CReBarCtrl rebar(m_hWndToolBar);
+    for (UINT i = 0; i < rebar.GetBandCount(); ++i)
+    {
+        REBARBANDINFO band = {};
+        band.cbSize = sizeof(band);
+        band.fMask = RBBIM_SIZE | RBBIM_IDEALSIZE | RBBIM_CHILDSIZE;
+        if (!rebar.GetBandInfo(i, &band))
+            continue;
+        band.cx = Win32::ScaleBetweenDpi(band.cx, oldDpi, newDpi);
+        band.cxIdeal = Win32::ScaleBetweenDpi(band.cxIdeal, oldDpi, newDpi);
+        band.cxMinChild = Win32::ScaleBetweenDpi(band.cxMinChild, oldDpi, newDpi);
+        band.cyMinChild = Win32::ScaleBetweenDpi(band.cyMinChild, oldDpi, newDpi);
+        band.cyChild = Win32::ScaleBetweenDpi(band.cyChild, oldDpi, newDpi);
+        rebar.SetBandInfo(i, &band);
+    }
+}
+
+// The size of everything that is not drawn by the system follows the DPI of the window: the fonts of the rebar and the status bar,
+// the controls of the dialogs in the rebar. The fonts are the ones of the DPI of the window, not of the system (see
+// Win32::GetNonClientMetricsForDpi).
+void CMainFrame::ApplyDpiToChrome(UINT oldDpi)
+{
+    NONCLIENTMETRICSW metrics = {};
+    if (Win32::GetNonClientMetricsForDpi(m_dpi, metrics))
+    {
+        CFont font;
+        font.CreateFontIndirectW(&metrics.lfStatusFont);
+        if (!font.IsNull())
+        {
+            ::SendMessage(m_hWndToolBar, WM_SETFONT, reinterpret_cast<WPARAM>(font.m_hFont), TRUE);
+            ::SendMessage(m_hWndStatusBar, WM_SETFONT, reinterpret_cast<WPARAM>(font.m_hFont), TRUE); // its height follows the font at the next layout
+            if (!m_uiFont.IsNull())
+                m_uiFont.DeleteObject();
+            m_uiFont.Attach(font.Detach());
+        }
+    }
+    ScaleRebarBands(oldDpi, m_dpi); // first: the rebar resizes the children to the heights of its bands when a band changes
+    m_findDlg.OnDpiChanged(oldDpi, m_dpi);
+    m_filterBar.OnDpiChanged(oldDpi, m_dpi);
+    m_cmdBar.SetDpi(m_dpi);
+    FitToolbarBand(); // the buttons first, then the height of every band
+    GetTabCtrl().SetDpi(m_dpi);
+    CalcTabAreaHeight(); // from the font of the tabs
 }
 
 // Builds, at the size of the DPI, the image list of the toolbar (one image per non-separator button, at index iBitmap) and

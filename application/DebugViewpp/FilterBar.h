@@ -61,6 +61,7 @@ public:
     QuickFilterState GetState() const;
     void SetState(const QuickFilterState& state);  // no notification fired
     void Enable(bool enable);
+    void OnDpiChanged(UINT oldDpi, UINT newDpi); // rescales the font and the controls
 
 protected:
     void OnThemeApplied() override;
@@ -84,6 +85,7 @@ private:
     bool m_suppressNotify = false;
     bool m_regexError = false;
     HBRUSH m_errorBrush = nullptr;
+    CFont m_font; // set by OnDpiChanged, the font of the template until then
 };
 
 } // namespace debugviewpp
