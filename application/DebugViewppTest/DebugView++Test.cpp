@@ -22,6 +22,8 @@
 #include "DebugViewppLib/DBWinBuffer.h"
 #include "DebugViewppLib/LogSources.h"
 #include "DebugViewppLib/LogSource.h"
+#include "DebugViewppLib/AnyFileReader.h"
+#include "DebugViewppLib/BinaryFileReader.h"
 #include "DebugViewppLib/DBWinReader.h"
 #include "DebugViewppLib/TestSource.h"
 #include "DebugViewppLib/VectorLineBuffer.h"
@@ -2118,6 +2120,120 @@ TEST(DebugViewPlusPlusTest, LogSourceAnyFileReaderResychronizeShrinkingFile)
     EXPECT_EQ(appendLines.size(), 3);
 }
 
+// a followed file can be renamed (log rotation) and deleted by its writer or the user while it is open.
+TEST(DebugViewPlusPlusTest, LogSourceAnyFileReaderAllowsRenameAndDelete)
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "DebugViewppTest_RenameDelete";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const auto file = dir / "followed.log";
+    const auto rotated = dir / "followed.log.1";
+    {
+        std::ofstream out(file);
+        out << "first line\nsecond line\n";
+    }
+
+    {
+        auto executor = std::make_unique<ActiveExecutorClient>();
+        LogSources logsources(*executor, true);
+        executor->Call([&] { logsources.SetAutoNewLine(true); });
+        AnyFileReader* pReader = nullptr;
+        executor->Call([&] { pReader = logsources.AddAnyFileReader(file.wstring(), true); });
+        ASSERT_NE(pReader, nullptr);
+        EXPECT_GE(WaitForLines(*executor, logsources, 2).size(), 2u); // the reader's own message may come too
+
+        std::error_code ec;
+        fs::rename(file, rotated, ec);
+        EXPECT_FALSE(ec) << ec.message();
+        EXPECT_TRUE(fs::exists(rotated));
+
+        ec.clear();
+        fs::remove(rotated, ec);
+        EXPECT_FALSE(ec) << ec.message();
+        EXPECT_FALSE(fs::exists(rotated));
+    }
+    std::error_code ignored;
+    fs::remove_all(dir, ignored);
+}
+
+// a loaded file (not followed) shows its last line even without a trailing newline, the reader ends by itself and
+// releases the file; a followed file keeps the incomplete line pending.
+TEST(DebugViewPlusPlusTest, LogSourceAnyFileReaderNotFollowedShowsLastLineAndEnds)
+{
+    namespace fs = std::filesystem;
+    using namespace std::chrono_literals;
+    const auto dir = fs::temp_directory_path() / "DebugViewppTest_NotFollowed";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const auto file = dir / "loaded.log";
+    {
+        std::ofstream out(file, std::ios::binary);
+        out << "first line\nlast line without newline";
+    }
+
+    {
+        auto executor = std::make_unique<ActiveExecutorClient>();
+        LogSources logsources(*executor, true);
+        executor->Call([&] { logsources.SetAutoNewLine(true); });
+        AnyFileReader* pReader = nullptr;
+        executor->Call([&] { pReader = logsources.AddAnyFileReader(file.wstring(), false); });
+        ASSERT_NE(pReader, nullptr);
+
+        for (int i = 0; i < 100 && !pReader->AtEnd(); ++i)
+            std::this_thread::sleep_for(50ms);
+        EXPECT_TRUE(pReader->AtEnd());
+
+        Lines lines;
+        executor->Call([&] { lines = logsources.GetLines(); });
+        bool hasFirst = false;
+        bool hasLast = false;
+        for (const auto& line : lines)
+        {
+            hasFirst |= line.message == "first line";
+            hasLast |= line.message == "last line without newline";
+        }
+        EXPECT_TRUE(hasFirst);
+        EXPECT_TRUE(hasLast);
+
+        // an exclusive open only succeeds when the reader released the file
+        HANDLE exclusive = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        EXPECT_NE(exclusive, INVALID_HANDLE_VALUE);
+        if (exclusive != INVALID_HANDLE_VALUE)
+            CloseHandle(exclusive);
+
+        std::error_code ec;
+        fs::rename(file, dir / "renamed.log", ec);
+        EXPECT_FALSE(ec) << ec.message();
+        fs::remove(dir / "renamed.log", ec);
+        EXPECT_FALSE(ec) << ec.message();
+    }
+
+    // followed: the incomplete last line is waiting for the rest of the line
+    {
+        std::ofstream out(file, std::ios::binary);
+        out << "first line\nincomplete";
+    }
+    {
+        auto executor = std::make_unique<ActiveExecutorClient>();
+        LogSources logsources(*executor, true);
+        executor->Call([&] { logsources.SetAutoNewLine(true); });
+        AnyFileReader* pReader = nullptr;
+        executor->Call([&] { pReader = logsources.AddAnyFileReader(file.wstring(), true); });
+        ASSERT_NE(pReader, nullptr);
+        std::this_thread::sleep_for(700ms);
+        EXPECT_FALSE(pReader->AtEnd());
+        Lines lines;
+        executor->Call([&] { lines = logsources.GetLines(); });
+        for (const auto& line : lines)
+        {
+            EXPECT_NE(line.message, "incomplete");
+        }
+    }
+    std::error_code ignored;
+    fs::remove_all(dir, ignored);
+}
+
 TEST(DebugViewPlusPlusTest, ProcessInfoGetUidIsStablePerPidAndName)
 {
     ProcessInfo info;
@@ -2155,6 +2271,144 @@ TEST(DebugViewPlusPlusTest, ProcessInfoGetUidScalesWithManyDistinctSources)
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     std::cout << "100000 distinct (pid, name) pairs: " << ms << " ms\n";
     EXPECT_LT(ms, 5000);
+}
+
+static void WriteBytes(const std::filesystem::path& file, const std::string& bytes, std::ios::openmode mode = std::ios::trunc)
+{
+    std::ofstream out(file, std::ios::binary | mode);
+    out << bytes;
+}
+
+static std::string Utf16LE(const std::u16string& text)
+{
+    std::string bytes;
+    for (auto c : text)
+    {
+        bytes.push_back(static_cast<char>(c & 0xff));
+        bytes.push_back(static_cast<char>(c >> 8));
+    }
+    return bytes;
+}
+
+// collects the messages of the log source until the predicate is satisfied (or 5 s have passed)
+template <typename Predicate>
+static std::vector<std::string> CollectMessages(ActiveExecutorClient& executor, LogSources& logsources, Predicate done)
+{
+    using namespace std::chrono_literals;
+    std::vector<std::string> messages;
+    for (int i = 0; i < 100 && !done(messages); ++i)
+    {
+        std::this_thread::sleep_for(50ms);
+        Lines lines;
+        executor.Call([&] { lines = logsources.GetLines(); });
+        for (const auto& line : lines)
+        {
+            messages.push_back(line.message);
+        }
+    }
+    return messages;
+}
+
+static bool Contains(const std::vector<std::string>& messages, const std::string& message)
+{
+    return std::find(messages.begin(), messages.end(), message) != messages.end();
+}
+
+// UTF-16 LE with BOM: all lines are read (also the last one without newline and a character outside the BMP), no BOM in the text
+TEST(DebugViewPlusPlusTest, BinaryFileReaderUtf16LoadedNotFollowed)
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "DebugViewppTest_Utf16";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const auto file = dir / "utf16.log";
+    WriteBytes(file, std::string("\xff\xfe", 2) + Utf16LE(u"first line é€\r\nsmiley \U0001F600 done\r\nlast line without newline"));
+
+    {
+        auto executor = std::make_unique<ActiveExecutorClient>();
+        LogSources logsources(*executor, true);
+        executor->Call([&] { logsources.SetAutoNewLine(true); });
+        BinaryFileReader* pReader = nullptr;
+        executor->Call([&] { pReader = logsources.AddBinaryFileReader(file.wstring(), false); });
+        ASSERT_NE(pReader, nullptr);
+
+        auto messages = CollectMessages(*executor, logsources, [](const auto& m) { return Contains(m, "last line without newline"); });
+        EXPECT_TRUE(Contains(messages, "first line \xC3\xA9\xE2\x82\xAC"));
+        EXPECT_TRUE(Contains(messages, "smiley \xF0\x9F\x98\x80 done")) << "character outside the BMP";
+        EXPECT_TRUE(Contains(messages, "last line without newline"));
+        for (const auto& m : messages)
+        {
+            EXPECT_EQ(m.find("\xEF\xBB\xBF"), std::string::npos) << "BOM in the text";
+            EXPECT_EQ(m.find('\r'), std::string::npos);
+        }
+        for (int i = 0; i < 100 && !pReader->AtEnd(); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        EXPECT_TRUE(pReader->AtEnd());
+    }
+    std::error_code ignored;
+    fs::remove_all(dir, ignored);
+}
+
+TEST(DebugViewPlusPlusTest, BinaryFileReaderUtf8BomIsNotShown)
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "DebugViewppTest_Utf8Bom";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const auto file = dir / "utf8.log";
+    WriteBytes(file, "\xEF\xBB\xBF" "first \xC3\xA9\r\nsecond");
+
+    {
+        auto executor = std::make_unique<ActiveExecutorClient>();
+        LogSources logsources(*executor, true);
+        executor->Call([&] { logsources.SetAutoNewLine(true); });
+        executor->Call([&] { logsources.AddBinaryFileReader(file.wstring(), false); });
+
+        auto messages = CollectMessages(*executor, logsources, [](const auto& m) { return Contains(m, "second"); });
+        EXPECT_TRUE(Contains(messages, "first \xC3\xA9"));
+        EXPECT_TRUE(Contains(messages, "second"));
+        for (const auto& m : messages)
+        {
+            EXPECT_EQ(m.find("\xEF\xBB\xBF"), std::string::npos) << "BOM in the text";
+        }
+    }
+    std::error_code ignored;
+    fs::remove_all(dir, ignored);
+}
+
+TEST(DebugViewPlusPlusTest, BinaryFileReaderUtf16IsFollowed)
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "DebugViewppTest_Utf16Follow";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const auto file = dir / "utf16follow.log";
+    WriteBytes(file, std::string("\xff\xfe", 2) + Utf16LE(u"before\r\n"));
+
+    {
+        auto executor = std::make_unique<ActiveExecutorClient>();
+        LogSources logsources(*executor, true);
+        executor->Call([&] { logsources.SetAutoNewLine(true); });
+        BinaryFileReader* pReader = nullptr;
+        executor->Call([&] { pReader = logsources.AddBinaryFileReader(file.wstring(), true); });
+        ASSERT_NE(pReader, nullptr);
+
+        auto messages = CollectMessages(*executor, logsources, [](const auto& m) { return Contains(m, "before"); });
+        EXPECT_TRUE(Contains(messages, "before"));
+
+        WriteBytes(file, Utf16LE(u"appended 1\r\nappended 2\r\n"), std::ios::app);
+        auto more = CollectMessages(*executor, logsources, [](const auto& m) { return Contains(m, "appended 2"); });
+        EXPECT_TRUE(Contains(more, "appended 1"));
+        EXPECT_TRUE(Contains(more, "appended 2"));
+        EXPECT_FALSE(pReader->AtEnd());
+
+        // the followed file can still be renamed and deleted
+        std::error_code ec;
+        fs::rename(file, dir / "renamed.log", ec);
+        EXPECT_FALSE(ec) << ec.message();
+    }
+    std::error_code ignored;
+    fs::remove_all(dir, ignored);
 }
 
 // a file that is still empty (for example one that was just created by the program that is going to write to it) is

@@ -4,148 +4,112 @@
 // http://www.boost.org/LICENSE_1_0.txt)
 
 #include <cassert>
-#include <locale>
-#include <codecvt>
-#include <filesystem>
-#include <iostream>
-#include "CobaltFusion/stringbuilder.h"
-#include "CobaltFusion/Str.h"
+#include <algorithm>
+#include <string>
+#include <vector>
 #include "DebugViewppLib/FileIO.h"
 #include "DebugViewppLib/BinaryFileReader.h"
-#include "DebugViewppLib/LineBuffer.h"
-#include "DebugViewppLib/Line.h"
 
 namespace fusion {
 namespace debugviewpp {
 
-BinaryFileReader::BinaryFileReader(Timer& timer, ILineBuffer& linebuffer, FileType::type filetype, const std::wstring& filename) :
-    LogSource(timer, SourceType::File, linebuffer),
-    m_filename(filename),
-    m_name(Str(std::filesystem::path(filename).filename().string()).str()),
-    m_fileType(filetype),
-    m_handle(FindFirstChangeNotification(std::filesystem::path(m_filename).parent_path().wstring().c_str(), 0, FILE_NOTIFY_CHANGE_SIZE)), //todo: maybe using FILE_NOTIFY_CHANGE_LAST_WRITE could have benefits, not sure what though.
-    m_wifstream(m_filename, std::ios::binary),
-    m_filenameOnly(std::filesystem::path(m_filename).filename().wstring()),
-    m_initialized(false)
+BinaryFileReader::BinaryFileReader(Timer& timer, ILineBuffer& linebuffer, FileType::type filetype, const std::wstring& filename, bool keeptailing) :
+    FileReader(timer, linebuffer, filetype, filename, keeptailing, true),
+    m_bomBytesToSkip(filetype == FileType::UTF8 ? 3 : 2) // IdentifyFile only reports these types when the BOM is there
 {
-    switch (filetype)
-    {
-    case FileType::UTF16LE:
-        m_wifstream.imbue(std::locale(m_wifstream.getloc(), new std::codecvt_utf16<wchar_t, 0x10ffff, std::codecvt_mode(std::little_endian | std::consume_header)>));
-        break;
-    case FileType::UTF16BE:
-        m_wifstream.imbue(std::locale(m_wifstream.getloc(), new std::codecvt_utf16<wchar_t, 0x10ffff, std::consume_header>));
-        break;
-    case FileType::UTF8:
-        m_wifstream.imbue(std::locale(m_wifstream.getloc(), new std::codecvt_utf8<wchar_t>));
-        break;
-    default:
-        assert(!"This BinaryFileReader filetype was not implemented!");
-        break;
-    }
-    SetDescription(filename);
+    assert((filetype == FileType::UTF8 || filetype == FileType::UTF16LE || filetype == FileType::UTF16BE) && "This BinaryFileReader filetype was not implemented!");
+    StartThread();
 }
 
-BinaryFileReader::~BinaryFileReader() = default;
-
-void BinaryFileReader::Initialize()
+BinaryFileReader::~BinaryFileReader()
 {
-    if (m_initialized)
+    // stop the thread before the members it uses are destroyed
+    Abort();
+}
+
+// shortcut: a file that shrinks and is rewritten is not re-synchronised on its BOM and a pending carry is kept, when that matters reset both where FileReader reports "file shrank".
+void BinaryFileReader::ReadLines()
+{
+    std::vector<char> buffer(64 * 1024);
+    while (m_ifstream)
+    {
+        m_ifstream.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        const auto count = static_cast<size_t>(m_ifstream.gcount());
+        if (count == 0)
+        {
+            break;
+        }
+        Decode(buffer.data(), count);
+        m_update();
+    }
+}
+
+void BinaryFileReader::Decode(const char* data, size_t count)
+{
+    const size_t skip = std::min(m_bomBytesToSkip, count);
+    data += skip;
+    count -= skip;
+    m_bomBytesToSkip -= skip;
+
+    if (m_fileType == FileType::UTF8)
+    {
+        // the bytes are already UTF-8, lines are split on the '\n' byte, which never occurs inside a multi-byte sequence
+        Feed(std::string(data, count));
+        return;
+    }
+
+    m_carry.append(data, count);
+    size_t usable = m_carry.size() & ~static_cast<size_t>(1);
+    std::wstring wide(usable / 2, L'\0');
+    for (size_t i = 0; i < wide.size(); ++i)
+    {
+        const auto b0 = static_cast<unsigned char>(m_carry[2 * i]);
+        const auto b1 = static_cast<unsigned char>(m_carry[2 * i + 1]);
+        wide[i] = static_cast<wchar_t>(m_fileType == FileType::UTF16LE ? (b1 << 8 | b0) : (b0 << 8 | b1));
+    }
+    if (!wide.empty() && wide.back() >= 0xD800 && wide.back() <= 0xDBFF)
+    {
+        // the second half of the surrogate pair (a character outside the BMP) comes with the next chunk
+        wide.pop_back();
+        usable -= 2;
+    }
+    m_carry.erase(0, usable);
+    if (wide.empty())
     {
         return;
     }
-    m_initialized = true;
 
-    if (m_wifstream.is_open())
+    const int size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+    std::string utf8(static_cast<size_t>(size), '\0');
+    if (size > 0)
     {
-        ReadUntilEof();
-        Abort();
+        WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), utf8.data(), size, nullptr, nullptr);
     }
+    Feed(utf8);
 }
 
-HANDLE BinaryFileReader::GetHandle() const
+// complete lines are added, the rest stays in m_line (shown when the file is loaded and not followed)
+void BinaryFileReader::Feed(const std::string& utf8)
 {
-    return m_handle.get();
-}
-
-void BinaryFileReader::Notify()
-{
-    ReadUntilEof();
-    FindNextChangeNotification(m_handle.get());
-}
-
-void BinaryFileReader::ReadUntilEof()
-{
-    std::wstring line;
-    int i = 0;
-    while (std::getline(m_wifstream, line))
+    size_t start = 0;
+    for (;;)
     {
-        if ((++i % 1500) == 0)
+        const auto end = utf8.find('\n', start);
+        if (end == std::string::npos)
         {
-            m_update();
+            m_line.append(utf8, start, std::string::npos);
+            return;
         }
-        AddLine(Str(line));
-    }
-    m_update();
-
-    if (m_wifstream.eof())
-    {
-        m_wifstream.clear(); // clear EOF condition
-
-        // resync to end of file, even if the file shrunk
-        auto lastReadPosition = m_wifstream.tellg();
-        m_wifstream.seekg(0, std::wifstream::end);
-        auto length = m_wifstream.tellg();
-        if (length > lastReadPosition)
+        m_line.append(utf8, start, end - start);
+        if (!m_line.empty() && m_line.back() == '\r')
         {
-            m_wifstream.seekg(lastReadPosition);
+            m_line.pop_back();
         }
-        else if (length != lastReadPosition)
-        {
-            AddInternal(stringbuilder() << "file shrank, resynced at offset " << length);
-        }
-    }
-    else
-    {
-        // Some error other then EOF occured
-        AddInternal("Stopped tailing " + Str(m_filename).str());
-        LogSource::Abort();
+        SafeAddLine(m_line);
+        m_line.clear();
+        start = end + 1;
     }
 }
-
-void BinaryFileReader::AddLine(const std::string& line)
-{
-    AddInternal(line);
-}
-
-void BinaryFileReader::PreProcess(Line& line) const
-{
-    line.processName = Str(m_filenameOnly).str();
-}
-
-fusion::Connection BinaryFileReader::SubscribeToUpdate(UpdateSignal::slot_type slot)
-{
-    return m_update.connect(slot);
-}
-
-// todo: Reading support for more filetypes, maybe not, who logs in unicode anyway?
-// see #107
-// postpone until we have a valid usecase
-// ANSI/ASCII
-// UTF-8
-// UTF-16
-// UTF-8 NO BOM ?
-// UTF-16 NO BOM ?
-// UTF-16 Big Endian
-// UTF-16 Big Endian NO BOM?
-// Unicode ASCII escaped.
-
-// http://stackoverflow.com/questions/10504044/correctly-reading-a-utf-16-text-file-into-a-string-without-external-libraries
-
-// check a utf-16 file will always contain an even-amount of bytes?
-// std::wifstream ifs(m_filename, std::ios::binary);
-// fin.imbue(std::locale(fin.getloc(), new std::codecvt_utf16<wchar_t, 0x10ffff, std::consume_header>));
-// for(wchar_t c; fin.get(c); ) std::cout << std::showbase << std::hex << c << '\n';
 
 } // namespace debugviewpp
 } // namespace fusion

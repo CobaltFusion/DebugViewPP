@@ -5,44 +5,28 @@
 
 #pragma once
 
-#include <fstream>
-#include "DebugviewppLib/Conversions.h"
-#include "DebugviewppLib/LogSource.h"
-#include "CobaltFusion/Signal.h"
+#include "DebugviewppLib/FileReader.h"
 
 namespace fusion {
 namespace debugviewpp {
 
-class ILineBuffer;
-
-class BinaryFileReader : public LogSource
+// Reads UTF-16 (LE/BE) and UTF-8 files with a BOM: the content is converted to UTF-8 and handed to the FileReader
+// machinery (follow thread, keeptailing, shared file access).
+class BinaryFileReader : public FileReader
 {
 public:
-    BinaryFileReader(Timer& timer, ILineBuffer& linebuffer, FileType::type filetype, const std::wstring& filename);
+    BinaryFileReader(Timer& timer, ILineBuffer& linebuffer, FileType::type filetype, const std::wstring& filename, bool keeptailing);
     ~BinaryFileReader() override;
 
-    void Initialize() override;
-    HANDLE GetHandle() const override;
-    void Notify() override;
-    void PreProcess(Line& line) const override;
-    void AddLine(const std::string& line);
-
-    using UpdateSignal = fusion::Signal<void()>;
-    fusion::Connection SubscribeToUpdate(UpdateSignal::slot_type slot);
-
 protected:
-    std::wstring m_filename;
-    std::string m_name;
-    FileType::type m_fileType;
+    void ReadLines() override;
 
 private:
-    void ReadUntilEof();
+    void Decode(const char* data, size_t count);
+    void Feed(const std::string& utf8);
 
-    Win32::ChangeNotificationHandle m_handle;
-    std::wifstream m_wifstream;
-    std::wstring m_filenameOnly;
-    bool m_initialized;
-    UpdateSignal m_update;
+    size_t m_bomBytesToSkip;
+    std::string m_carry; // raw bytes of an incomplete UTF-16 unit (or surrogate pair) waiting for the rest
 };
 
 } // namespace debugviewpp

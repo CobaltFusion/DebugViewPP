@@ -5,6 +5,8 @@
 
 #include <cassert>
 #include <filesystem>
+#include <fcntl.h>
+#include <io.h>
 #include "CobaltFusion/stringbuilder.h"
 #include "Win32/Win32Lib.h"
 #include "DebugViewppLib/FileIO.h"
@@ -26,13 +28,32 @@ static uintmax_t TryGetFileSize(const std::string& filename, uintmax_t previousS
     return ec ? previousSize : size;
 }
 
-FileReader::FileReader(Timer& timer, ILineBuffer& linebuffer, FileType::type filetype, const std::wstring& filename, bool keeptailing) :
+// std::ifstream does not share DELETE, which prevents the writer (or the user) from rotating, renaming or deleting the followed file.
+static FILE* OpenSharedForRead(const std::wstring& filename, bool binary)
+{
+    HANDLE h = CreateFileW(filename.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return nullptr;
+    int fd = _open_osfhandle(reinterpret_cast<intptr_t>(h), _O_RDONLY | (binary ? _O_BINARY : _O_TEXT));
+    if (fd == -1)
+    {
+        CloseHandle(h);
+        return nullptr;
+    }
+    FILE* file = _fdopen(fd, binary ? "rb" : "r");
+    if (!file)
+        _close(fd); // also closes the handle
+    return file;
+}
+
+FileReader::FileReader(Timer& timer, ILineBuffer& linebuffer, FileType::type filetype, const std::wstring& filename, bool keeptailing, bool binaryMode) :
     LogSource(timer, SourceType::File, linebuffer),
     m_filename(Str(filename).str()),
     m_name(Str(fs::path(filename).filename().string()).str()),
     m_fileType(filetype),
     m_handle(FindFirstChangeNotification(fs::path(m_filename).parent_path().wstring().c_str(), 0, FILE_NOTIFY_CHANGE_SIZE)), //todo: maybe adding FILE_NOTIFY_CHANGE_LAST_WRITE could have benefits, not sure what though.
-    m_ifstream(m_filename, std::ios::in),
+    m_file(OpenSharedForRead(filename, binaryMode), &fclose),
+    m_ifstream(m_file.get()),
     m_filenameOnly(std::filesystem::path(m_filename).filename().string()),
     m_initialized(false),
     m_keeptailing(keeptailing)
@@ -78,6 +99,18 @@ void FileReader::PollThread()
 
     uintmax_t filesize = TryGetFileSize(m_filename, 0);
     ReadUntilEof();
+    if (!m_keeptailing)
+    {
+        // a loaded (not followed) file is complete: show its last line even without a trailing newline, then release the file.
+        if (!m_line.empty())
+        {
+            SafeAddLine(m_line);
+            m_line.clear();
+        }
+        m_update();
+        m_file.reset(); // m_ifstream is not used anymore
+        LogSource::Abort(); // not FileReader::Abort, that would join this thread
+    }
     while (!AtEnd())
     {
         if (Win32::WaitForSingleObject(m_handle.get(), 500))
@@ -133,7 +166,7 @@ void FileReader::Notify()
     //FindNextChangeNotification(m_handle.get());
 }
 
-void FileReader::ReadUntilEof()
+void FileReader::ReadLines()
 {
     std::string line;
     int count = 0;
@@ -154,6 +187,11 @@ void FileReader::ReadUntilEof()
             m_line.clear();
         }
     }
+}
+
+void FileReader::ReadUntilEof()
+{
+    ReadLines();
     m_update();
 
     if (m_ifstream.eof())

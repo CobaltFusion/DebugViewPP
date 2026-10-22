@@ -516,12 +516,12 @@ int LogSources::SendEnterToProcessReaders()
     return count;
 }
 
-BinaryFileReader* LogSources::AddBinaryFileReader(const std::wstring& filename)
+BinaryFileReader* LogSources::AddBinaryFileReader(const std::wstring& filename, bool keeptailing)
 {
     assert(m_executor.IsExecutorThread());
     auto filetype = IdentifyFile(filename);
-    AddMessage(stringbuilder() << "Started tailing " << filename << " identified as '" << FileTypeToString(filetype) << "'\n");
-    auto pFileReader = std::make_unique<BinaryFileReader>(m_timer, m_linebuffer, filetype, filename);
+    AddMessage(stringbuilder() << (keeptailing ? "Started tailing " : "Loading ") << filename << " identified as '" << FileTypeToString(filetype) << "'\n");
+    auto pFileReader = std::make_unique<BinaryFileReader>(m_timer, m_linebuffer, filetype, filename, keeptailing);
     pFileReader->SubscribeToUpdate([&]() { m_throttledUpdate(); });
 
     auto pResult = pFileReader.get();

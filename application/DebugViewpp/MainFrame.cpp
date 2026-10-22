@@ -768,7 +768,7 @@ void CMainFrame::HandleDroppedFile(const std::wstring& file)
     {
         if (IsBinaryFileType(IdentifyFile(file)))
         {
-            m_logSources.AddBinaryFileReader(file);
+            m_logSources.AddBinaryFileReader(file, true);
         }
         else
         {
