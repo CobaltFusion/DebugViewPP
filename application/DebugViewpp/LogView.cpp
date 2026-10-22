@@ -1563,7 +1563,7 @@ void CLogView::OnViewProcessRename(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*
         auto name = m_logFile[m_logLines[item].line].processName;
         std::wstring wname = WStr(name);
         CRenameProcessDlg dlg(wname);
-        if (dlg.DoModal(nullptr) == IDOK)
+        if (dlg.DoModal(::GetAncestor(m_hWnd, GA_ROOT)) == IDOK)
         {
             std::string newName = Str(dlg.GetName());
             //m_logFile[m_logLines[item].line].processName = newName;

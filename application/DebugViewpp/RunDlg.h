@@ -9,13 +9,14 @@
 #include "resource.h"
 
 #include "atleverything.h"
+#include "DarkDialog.h"
 
 #include <string>
 
 namespace fusion {
 namespace debugviewpp {
 
-class CRunDlg : public CDialogImpl<CRunDlg>,
+class CRunDlg : public CDarkDialogImpl<CRunDlg>,
                 public CDialogResize<CRunDlg>,
                 public ExceptionHandler<CRunDlg, std::exception>
 {

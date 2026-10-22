@@ -65,6 +65,24 @@ void ThemeManager::Detach(HWND hwnd)
     }
 }
 
+void ThemeManager::RegisterThemeWindow(HWND hwnd)
+{
+    m_windows.Add(hwnd);
+}
+
+void ThemeManager::UnregisterThemeWindow(HWND hwnd)
+{
+    m_windows.Remove(hwnd);
+}
+
+void ThemeManager::BroadcastThemeRefresh()
+{
+    for (HWND hwnd : m_windows.Snapshot())
+    {
+        ::PostMessage(hwnd, WM_APP_THEME_REFRESH_DIALOG, 0, 0);
+    }
+}
+
 void ThemeManager::SetOverride(ThemeOverride value)
 {
     if (m_preference == value) return;

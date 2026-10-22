@@ -15,6 +15,7 @@ namespace fusion {
 namespace debugviewpp {
 
 BEGIN_MSG_MAP2(CSourceDlg)
+    CHAIN_MSG_MAP(CDarkDialogImpl<CSourceDlg>)
     MSG_WM_INITDIALOG(OnInitDialog)
     COMMAND_ID_HANDLER_EX(IDCANCEL, OnCancel)
     COMMAND_ID_HANDLER_EX(IDOK, OnOk)

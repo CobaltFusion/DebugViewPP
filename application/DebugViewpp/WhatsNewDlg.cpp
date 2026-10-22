@@ -181,7 +181,7 @@ BOOL CWhatsNewDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
     }
 
     m_richEdit.Attach(GetDlgItem(IDC_WHATSNEW_RICHEDIT));
-    RefreshThemeResources();
+    OnThemeApplied(); // the rich edit was not attached yet when the mixin applied the theme
 
     // Charger le CHANGELOG depuis la ressource RCDATA — version FR si la langue
     // d'affichage Windows de l'utilisateur est le francais, EN sinon.
@@ -263,111 +263,23 @@ void CWhatsNewDlg::OnCloseCmd(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*/)
     EndDialog(nID);
 }
 
-void CWhatsNewDlg::OnDestroy()
+void CWhatsNewDlg::OnThemeApplied()
 {
-    if (m_darkBrush)
+    CWindow richEdit(GetDlgItem(IDC_WHATSNEW_RICHEDIT)); // m_richEdit is attached after the first application
+    if (richEdit.IsWindow())
     {
-        DeleteObject(m_darkBrush);
-        m_darkBrush = nullptr;
-    }
-}
-
-void CWhatsNewDlg::RecreateThemeBrush()
-{
-    if (m_darkBrush) { DeleteObject(m_darkBrush); m_darkBrush = nullptr; }
-    if (IsWindow())
-        m_darkBrush = CreateSolidBrush(Colors::ChromeBackground());
-}
-
-void CWhatsNewDlg::RefreshThemeResources()
-{
-    RecreateThemeBrush();
-    ThemeKind kind = ThemeManager::Get().Kind();
-    bool dark = (kind == ThemeKind::Dark);
-
-    ThemeManager::Get().Compat().SetTitleBarDark(m_hWnd, dark);
-
-    if (m_richEdit.IsWindow())
-    {
-        m_richEdit.SendMessage(EM_SETBKGNDCOLOR, FALSE,
-            static_cast<LPARAM>(dark ? Colors::ChromeBackground() : ::GetSysColor(COLOR_WINDOW)));
+        const ThemeKind kind = ThemeManager::Get().Kind();
+        richEdit.SendMessage(EM_SETBKGNDCOLOR, FALSE,
+            static_cast<LPARAM>(kind == ThemeKind::Dark ? Colors::ChromeBackground() : ::GetSysColor(COLOR_WINDOW)));
         // NativeControlRole::Edit : AllowDarkModeForWindow + SetWindowTheme("DarkMode_Explorer")
         // theme la scrollbar verticale. Pas de WS_BORDER sur ce controle (retire du template
         // IDD_WHATSNEW) : DarkMode_Explorer dessinerait sa bordure en blanc quasi pur sinon
         // (meme defaut que IDC_TEXT dans FindDlg) — un override SetWindowTheme("","") apres
         // coup desactiverait ce meme theme et annulerait la scrollbar sombre avec, donc pas
         // de bordure du tout ici plutot que ce compromis : fond richedit == fond dialogue
-        // (ligne ci-dessus) dans les deux themes, l'absence de bordure ne cree aucune coupure
-        // visible.
-        ThemeManager::Get().Compat().ApplyToControl(m_richEdit.m_hWnd, NativeControlRole::Edit, kind);
+        // dans les deux themes, l'absence de bordure ne cree aucune coupure visible.
+        ThemeManager::Get().Compat().ApplyToControl(richEdit, NativeControlRole::Edit, kind);
     }
-
-    HWND hBtn = GetDlgItem(IDOK);
-    if (::IsWindow(hBtn))
-        ThemeManager::Get().Compat().ApplyToControl(hBtn, NativeControlRole::Button, kind);
-
-    Invalidate();
-}
-
-BOOL CWhatsNewDlg::OnEraseBkgnd(CDCHandle dc)
-{
-    CRect rc;
-    GetClientRect(&rc);
-    if (ThemeManager::Get().IsDark() && m_darkBrush)
-    {
-        dc.FillRect(&rc, m_darkBrush);
-    }
-    else
-    {
-        dc.FillSolidRect(&rc, ::GetSysColor(COLOR_WINDOW));
-    }
-    return TRUE;
-}
-
-LRESULT CWhatsNewDlg::OnButtonCustomDraw(LPNMHDR pnmh)
-{
-    if (static_cast<int>(pnmh->idFrom) != IDOK || !ThemeManager::Get().IsDark())
-    {
-        SetMsgHandled(FALSE);
-        return CDRF_DODEFAULT;
-    }
-
-    LPNMCUSTOMDRAW pcd = reinterpret_cast<LPNMCUSTOMDRAW>(pnmh);
-    if (pcd->dwDrawStage != CDDS_PREPAINT)
-        return CDRF_DODEFAULT;
-
-    // Peinture complete du bouton : DarkMode_Explorer seul (SetWindowTheme, sans
-    // owner-draw) laisse un fond sombre correct mais dessine sa bordure en blanc
-    // quasi pur — meme defaut que FindDlg/FilterBar sur ce theme prive.
-    CDCHandle dc(pcd->hdc);
-    CRect rc(pcd->rc);
-    bool pressed = (pcd->uItemState & CDIS_SELECTED) != 0;
-    bool hot = (pcd->uItemState & CDIS_HOT) != 0;
-    COLORREF face = pressed ? RGB(40, 40, 40) : hot ? RGB(65, 65, 65) : RGB(51, 51, 51);
-
-    dc.FillSolidRect(&rc, face);
-    CPen pen;
-    pen.CreatePen(PS_SOLID, 1, Colors::Separator());
-    HPEN hOldPen = dc.SelectPen(pen);
-    HBRUSH hOldBrush = dc.SelectStockBrush(NULL_BRUSH);
-    dc.Rectangle(&rc);
-    dc.SelectPen(hOldPen);
-    dc.SelectBrush(hOldBrush);
-
-    WCHAR text[64] = {};
-    ::GetWindowTextW(pcd->hdr.hwndFrom, text, 64);
-    dc.SetBkMode(TRANSPARENT);
-    dc.SetTextColor(Colors::Text());
-    dc.DrawText(text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-
-    if (pcd->uItemState & CDIS_FOCUS)
-    {
-        CRect focusRc(rc);
-        focusRc.DeflateRect(3, 3);
-        ::DrawFocusRect(pcd->hdc, &focusRc);
-    }
-
-    return CDRF_SKIPDEFAULT;
 }
 
 } // namespace debugviewpp

@@ -16,6 +16,7 @@ namespace debugviewpp {
 CFilterBar::CFilterBar(CMainFrame& mainFrame) :
     m_mainFrame(mainFrame)
 {
+    SetLightBackground(COLOR_WINDOW); // its light background was always the window color
 }
 
 BOOL CFilterBar::PreTranslateMessage(MSG* pMsg)
@@ -32,8 +33,6 @@ BOOL CFilterBar::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
     // grip de redimensionnement (SCROLLBAR 17x17 dans le coin) n'a aucune utilite et
     // reste toujours gris classique, jamais affecte par le theme sombre.
     DlgResize_Init(false);
-
-    RefreshThemeResources();
 
     CMessageLoop* pLoop = _Module.GetMessageLoop();
     ATLASSERT(pLoop != nullptr);
@@ -52,73 +51,24 @@ void CFilterBar::OnDestroy()
         m_errorBrush = nullptr;
     }
 
-    if (m_darkBrush)
-    {
-        DeleteObject(m_darkBrush);
-        m_darkBrush = nullptr;
-    }
-
     CMessageLoop* pLoop = _Module.GetMessageLoop();
     if (pLoop != nullptr)
         pLoop->RemoveMessageFilter(this);
 }
 
-void CFilterBar::RecreateThemeBrush()
+void CFilterBar::OnThemeApplied()
 {
-    if (m_darkBrush)  { DeleteObject(m_darkBrush);  m_darkBrush  = nullptr; }
-    if (m_errorBrush) { DeleteObject(m_errorBrush); m_errorBrush = nullptr; }
-    if (IsWindow())
+    if (m_errorBrush)
     {
-        m_darkBrush  = CreateSolidBrush(Colors::ChromeBackground());
-        m_errorBrush = CreateSolidBrush(Colors::RegexErrorBackground());
+        DeleteObject(m_errorBrush);
     }
-}
-
-void CFilterBar::RefreshThemeResources()
-{
-    RecreateThemeBrush();
-    ThemeKind kind = ThemeManager::Get().Kind();
-    HWND hEdit = GetDlgItem(IDC_QUICKFILTER_TEXT);
-    if (::IsWindow(hEdit))
-    {
-        ThemeManager::Get().Compat().ApplyToControl(hEdit, NativeControlRole::Edit, kind);
-        // DarkMode_Explorer dessine la bordure de ce petit EDIT WS_BORDER en blanc
-        // quasi pur en Dark (mesure : 236-254 sur les 3 canaux) — desactiver le
-        // style visuel ici retombe sur le cadre classique, sombre et coherent.
-        ::SetWindowTheme(hEdit, kind == ThemeKind::Dark ? L"" : nullptr, kind == ThemeKind::Dark ? L"" : nullptr);
-    }
-    for (int id : { IDC_QUICKFILTER_CLEAR, IDC_QUICKFILTER_EXCL, IDC_QUICKFILTER_HIGHLIGHT,
-                    IDC_QUICKFILTER_TOKEN, IDC_QUICKFILTER_TRACK, IDC_QUICKFILTER_STOP })
-    {
-        HWND hBtn = GetDlgItem(id);
-        if (::IsWindow(hBtn))
-            ThemeManager::Get().Compat().ApplyToControl(hBtn, NativeControlRole::Button, kind);
-    }
+    m_errorBrush = CreateSolidBrush(Colors::RegexErrorBackground());
     // Note : le carre de la case a cocher (glyphe BP_CHECKBOX) est dessine par le
     // style visuel, pas par WM_CTLCOLORBTN/STATIC — fond gris clair natif Windows 11
     // meme en Light. Desactiver le style visuel (SetWindowTheme(hwnd, L"", L"")) fait
     // regresser TOUTE la case vers le rendu classique pre-Windows 11 (essaye et
     // rejete : la case perd sa forme/coche modernes, pas seulement son fond) — accepte
     // comme rendu OS natif plutot que de risquer un owner-draw fragile.
-    Invalidate();
-}
-
-BOOL CFilterBar::OnEraseBkgnd(CDCHandle dc)
-{
-    CRect rc;
-    GetClientRect(&rc);
-    if (ThemeManager::Get().IsDark() && m_darkBrush)
-    {
-        dc.FillRect(&rc, m_darkBrush);
-    }
-    else
-    {
-        // Le fond système par défaut d'un dialogue est COLOR_BTNFACE (gris classique),
-        // pas blanc — visible entre les cases à cocher si on laisse le traitement
-        // système par défaut peindre le fond en Light.
-        dc.FillSolidRect(&rc, ::GetSysColor(COLOR_WINDOW));
-    }
-    return TRUE;
 }
 
 QuickFilterState CFilterBar::GetState() const
@@ -212,114 +162,18 @@ void CFilterBar::UpdateErrorIndicator()
 LRESULT CFilterBar::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
 {
     HWND hCtrl = reinterpret_cast<HWND>(lParam);
-    CDCHandle dc(reinterpret_cast<HDC>(wParam));
 
-    // Priorite 1 : erreur regex — m_errorBrush pre-cree dans RecreateThemeBrush
-    if (hCtrl == GetDlgItem(IDC_QUICKFILTER_TEXT) && m_regexError)
+    // regex error: m_errorBrush is created by OnThemeApplied, which runs from WM_INITDIALOG on
+    if (m_regexError && m_errorBrush && hCtrl == GetDlgItem(IDC_QUICKFILTER_TEXT))
     {
+        CDCHandle dc(reinterpret_cast<HDC>(wParam));
         dc.SetTextColor(Colors::RegexErrorText());
         dc.SetBkColor(Colors::RegexErrorBackground());
         return reinterpret_cast<LRESULT>(m_errorBrush);
     }
 
-    // Priorite 2 : dark mode (champ texte uniquement — Clear est un bouton)
-    if (hCtrl == GetDlgItem(IDC_QUICKFILTER_TEXT) && ThemeManager::Get().IsDark())
-    {
-        // m_darkBrush est cree dans RecreateThemeBrush(), appelee des OnInitDialog
-        // (via RefreshThemeResources()) : il ne doit normalement jamais etre null ici.
-        // S'il l'est neanmoins (echec GDI), ne pas fixer de couleurs de texte/fond
-        // sombres tout en laissant le controle peindre avec un brush clair par defaut
-        // (texte clair sur fond clair = illisible) : on laisse alors le traitement
-        // par defaut gerer entierement l'apparence.
-        if (m_darkBrush)
-        {
-            dc.SetTextColor(Colors::Text());
-            dc.SetBkColor(Colors::ChromeBackground());
-            return reinterpret_cast<LRESULT>(m_darkBrush);
-        }
-        SetMsgHandled(FALSE);
-        return 0;
-    }
-
-    SetMsgHandled(FALSE);
+    SetMsgHandled(FALSE); // the common handling of CDarkDialogImpl
     return 0;
-}
-
-LRESULT CFilterBar::OnCtlColorCheckbox(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
-{
-    HWND hCtrl = reinterpret_cast<HWND>(lParam);
-    bool isOurCheckbox =
-        hCtrl == GetDlgItem(IDC_QUICKFILTER_EXCL)      ||
-        hCtrl == GetDlgItem(IDC_QUICKFILTER_HIGHLIGHT) ||
-        hCtrl == GetDlgItem(IDC_QUICKFILTER_TOKEN)     ||
-        hCtrl == GetDlgItem(IDC_QUICKFILTER_TRACK)     ||
-        hCtrl == GetDlgItem(IDC_QUICKFILTER_STOP);
-
-    if (!isOurCheckbox)
-    {
-        SetMsgHandled(FALSE);
-        return 0;
-    }
-
-    // Le fond par défaut (WM_CTLCOLORBTN non traité) est le pinceau du dialogue,
-    // COLOR_BTNFACE (gris classique) — jamais blanc — d'où le fond gris visible
-    // derrière le texte des cases à cocher en Light si on delegue au systeme.
-    bool dark = ThemeManager::Get().IsDark() && m_darkBrush;
-    bool enabled = ::IsWindowEnabled(hCtrl) != FALSE;
-    CDCHandle dc(reinterpret_cast<HDC>(wParam));
-    COLORREF textColor = enabled ? (dark ? Colors::Text() : ::GetSysColor(COLOR_WINDOWTEXT))
-                                  : ::GetSysColor(COLOR_GRAYTEXT);
-    dc.SetTextColor(textColor);
-    dc.SetBkColor(dark ? Colors::ChromeBackground() : ::GetSysColor(COLOR_WINDOW));
-    return dark ? reinterpret_cast<LRESULT>(m_darkBrush)
-                : reinterpret_cast<LRESULT>(::GetSysColorBrush(COLOR_WINDOW));
-}
-
-LRESULT CFilterBar::OnButtonCustomDraw(LPNMHDR pnmh)
-{
-    if (static_cast<int>(pnmh->idFrom) != IDC_QUICKFILTER_CLEAR || !ThemeManager::Get().IsDark())
-    {
-        SetMsgHandled(FALSE);
-        return CDRF_DODEFAULT;
-    }
-
-    LPNMCUSTOMDRAW pcd = reinterpret_cast<LPNMCUSTOMDRAW>(pnmh);
-    if (pcd->dwDrawStage != CDDS_PREPAINT)
-        return CDRF_DODEFAULT;
-
-    // Peinture complete du bouton : DarkMode_Explorer seul (SetWindowTheme, sans
-    // owner-draw) laisse un fond sombre correct mais dessine sa bordure en blanc
-    // quasi pur (255,255,255 / 240,240,240 mesures) sur ce PUSHBUTTON — un defaut
-    // connu de ce theme prive applique aux boutons sans peinture dediee.
-    CDCHandle dc(pcd->hdc);
-    CRect rc(pcd->rc);
-    bool pressed = (pcd->uItemState & CDIS_SELECTED) != 0;
-    bool hot = (pcd->uItemState & CDIS_HOT) != 0;
-    COLORREF face = pressed ? RGB(40, 40, 40) : hot ? RGB(65, 65, 65) : RGB(51, 51, 51);
-
-    dc.FillSolidRect(&rc, face);
-    CPen pen;
-    pen.CreatePen(PS_SOLID, 1, Colors::Separator());
-    HPEN hOldPen = dc.SelectPen(pen);
-    HBRUSH hOldBrush = dc.SelectStockBrush(NULL_BRUSH);
-    dc.Rectangle(&rc);
-    dc.SelectPen(hOldPen);
-    dc.SelectBrush(hOldBrush);
-
-    WCHAR text[64] = {};
-    ::GetWindowTextW(pcd->hdr.hwndFrom, text, 64);
-    dc.SetBkMode(TRANSPARENT);
-    dc.SetTextColor(Colors::Text());
-    dc.DrawText(text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-
-    if (pcd->uItemState & CDIS_FOCUS)
-    {
-        CRect focusRc(rc);
-        focusRc.DeflateRect(3, 3);
-        ::DrawFocusRect(pcd->hdc, &focusRc);
-    }
-
-    return CDRF_SKIPDEFAULT;
 }
 
 void CFilterBar::OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)

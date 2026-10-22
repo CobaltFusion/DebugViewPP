@@ -61,6 +61,11 @@ COLORREF QuickFilterText()       { return s_current.quickFilterText; }
 COLORREF RegexErrorBackground()  { return s_current.regexErrorBackground; }
 COLORREF RegexErrorText()        { return s_current.regexErrorText; }
 COLORREF Separator()             { return s_current.separator; }
+COLORREF ButtonFace()            { return s_current.buttonFace; }
+COLORREF ButtonFaceHot()         { return s_current.buttonFaceHot; }
+COLORREF ButtonFacePressed()     { return s_current.buttonFacePressed; }
+COLORREF ButtonFaceDisabled()    { return s_current.buttonFaceDisabled; }
+COLORREF TextDisabled()          { return s_current.textDisabled; }
 
 // Luminance percue (formule YIQ, ponderation standard R/G/B) : seuil 128 sur 255,
 // pas de gamma-correction (contrairement a la luminance relative WCAG) — suffisant

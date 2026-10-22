@@ -35,6 +35,8 @@ add_executable(Debugviewpp
     SourcesDlg.cpp
     ThemeState.cpp
     DarkModeCompatibility.cpp
+    DarkDialogClassify.cpp
+    DarkDialogCore.cpp
     ThemeManager.cpp
     DebugView++.rc
     DebugView++.manifest

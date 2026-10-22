@@ -9,11 +9,26 @@
 #include "resource.h"
 
 #include "atleverything.h"
+#include "DarkDialog.h"
 
 namespace fusion {
 namespace debugviewpp {
 
-class CAboutDlg : public CDialogImpl<CAboutDlg>
+// CHyperLink with colors that can follow the theme (its color members are protected)
+class CThemedHyperLink : public CHyperLinkImpl<CThemedHyperLink>
+{
+public:
+    DECLARE_WND_CLASS(_T("DebugViewpp_Hyperlink"))
+
+    void SetThemeColors(COLORREF link, COLORREF visited)
+    {
+        m_clrLink = link;
+        m_clrVisited = visited;
+        Invalidate();
+    }
+};
+
+class CAboutDlg : public CDarkDialogImpl<CAboutDlg>
 {
 public:
     enum
@@ -22,6 +37,7 @@ public:
     };
 
     BEGIN_MSG_MAP(CAboutDlg)
+        CHAIN_MSG_MAP(CDarkDialogImpl<CAboutDlg>)
         MSG_WM_INITDIALOG(OnInitDialog)
         COMMAND_ID_HANDLER_EX(IDOK, OnCloseCmd)
         COMMAND_ID_HANDLER_EX(IDCANCEL, OnCloseCmd)
@@ -30,9 +46,12 @@ public:
     BOOL OnInitDialog(CWindow wndFocus, LPARAM lInitParam);
     void OnCloseCmd(UINT uNotifyCode, int nID, CWindow wndCtl);
 
+protected:
+    void OnThemeApplied() override;
+
 private:
-    CHyperLink m_srclink;
-    CHyperLink m_link;
+    CThemedHyperLink m_srclink;
+    CThemedHyperLink m_link;
 };
 
 } // namespace debugviewpp

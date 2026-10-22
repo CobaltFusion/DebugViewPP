@@ -2364,13 +2364,7 @@ LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
     for (int i = 0; i < GetViewCount(); ++i)
         if (GetView(i).IsWindow()) GetView(i).RefreshThemeResources();
 
-    // FilterBar
-    if (m_filterBar.IsWindow())
-        m_filterBar.RefreshThemeResources();
-
-    // FindDlg
-    if (m_findDlg.IsWindow())
-        m_findDlg.RefreshThemeResources();
+    // FilterBar and FindDlg are CDarkDialogImpl: they follow the theme through BroadcastThemeRefresh below.
 
     // ReBar (fond + légendes de bande) — n'invalide pas elle-même, voir plus bas
     ApplyRebarTheme();
@@ -2419,6 +2413,9 @@ LRESULT CMainFrame::OnThemeRefresh(UINT, WPARAM, LPARAM, BOOL& bHandled)
     // plus poussee du mecanisme exact.
     RedrawWindow(nullptr, nullptr,
         RDW_FRAME | RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+
+    // the dialogs that are open follow the new theme
+    ThemeManager::Get().BroadcastThemeRefresh();
 
     return 0;
 }

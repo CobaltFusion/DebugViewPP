@@ -9,11 +9,12 @@
 #include "resource.h"
 
 #include "atleverything.h"
+#include "DarkDialog.h"
 
 namespace fusion {
 namespace debugviewpp {
 
-class CRegExDlg : public CDialogImpl<CRegExDlg>,
+class CRegExDlg : public CDarkDialogImpl<CRegExDlg>,
                   public ExceptionHandler<CRegExDlg, std::exception>
 {
 public:

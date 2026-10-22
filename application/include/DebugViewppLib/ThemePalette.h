@@ -35,6 +35,13 @@ struct ThemePalette
     COLORREF regexErrorBackground  = RGB(255,100,100);
     COLORREF regexErrorText        = RGB( 10, 10, 10);
     COLORREF separator             = RGB(208,212,208);
+    // push buttons of the dialogs
+    COLORREF buttonFace            = RGB(240,240,240);
+    COLORREF buttonFaceHot         = RGB(240,240,240);
+    COLORREF buttonFacePressed     = RGB(240,240,240);
+    COLORREF buttonFaceDisabled    = RGB(240,240,240);
+    COLORREF buttonText            = RGB(  0,  0,  0);
+    COLORREF textDisabled          = RGB(109,109,109);
 };
 
 // Unique fabrique — Colors::Refresh et les tests utilisent cette fonction

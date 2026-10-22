@@ -13,6 +13,7 @@ namespace fusion {
 namespace debugviewpp {
 
 BEGIN_MSG_MAP2(CHistoryDlg)
+    CHAIN_MSG_MAP(CDarkDialogImpl<CHistoryDlg>)
     MSG_WM_INITDIALOG(OnInitDialog)
     COMMAND_ID_HANDLER_EX(IDC_UNLIMITED, OnUnlimited)
     COMMAND_ID_HANDLER_EX(IDCANCEL, OnCancel)

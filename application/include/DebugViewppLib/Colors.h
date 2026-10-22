@@ -29,6 +29,11 @@ COLORREF QuickFilterText();
 COLORREF RegexErrorBackground();
 COLORREF RegexErrorText();
 COLORREF Separator();
+COLORREF ButtonFace();
+COLORREF ButtonFaceHot();
+COLORREF ButtonFacePressed();
+COLORREF ButtonFaceDisabled();
+COLORREF TextDisabled();
 
 // Calcule une couleur de texte (noir ou blanc) garantissant un contraste lisible sur
 // n'importe quel fond donné — utile quand le fond est genere dynamiquement (couleurs

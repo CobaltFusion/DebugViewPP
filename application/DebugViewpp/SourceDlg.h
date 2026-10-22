@@ -12,11 +12,12 @@
 #include <vector>
 
 #include "atleverything.h"
+#include "DarkDialog.h"
 
 namespace fusion {
 namespace debugviewpp {
 
-class CSourceDlg : public CDialogImpl<CSourceDlg>,
+class CSourceDlg : public CDarkDialogImpl<CSourceDlg>,
                    public ExceptionHandler<CSourceDlg, std::exception>
 {
 public:

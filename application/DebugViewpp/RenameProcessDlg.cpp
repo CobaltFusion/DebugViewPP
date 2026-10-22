@@ -15,10 +15,10 @@ namespace fusion {
 namespace debugviewpp {
 
 BEGIN_MSG_MAP2(CRenameProcessDlg)
+    CHAIN_MSG_MAP(CDarkDialogImpl<CRenameProcessDlg>)
     MSG_WM_INITDIALOG(OnInitDialog)
     COMMAND_ID_HANDLER_EX(IDCANCEL, OnCancel)
     COMMAND_ID_HANDLER_EX(IDOK, OnOk)
-    COMMAND_HANDLER_EX(IDC_TYPE, CBN_SELCHANGE, OnTypeSelChange)
 END_MSG_MAP()
 
 CRenameProcessDlg::CRenameProcessDlg(std::wstring name) :
@@ -57,10 +57,6 @@ void CRenameProcessDlg::OnOk(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*/)
 {
     m_name = Win32::GetDlgItemText(*this, IDC_NAME);
     EndDialog(nID);
-}
-
-void CRenameProcessDlg::OnTypeSelChange(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
-{
 }
 
 } // namespace debugviewpp

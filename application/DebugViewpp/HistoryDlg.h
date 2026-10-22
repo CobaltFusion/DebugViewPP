@@ -9,11 +9,12 @@
 #include "resource.h"
 
 #include "atleverything.h"
+#include "DarkDialog.h"
 
 namespace fusion {
 namespace debugviewpp {
 
-class CHistoryDlg : public CDialogImpl<CHistoryDlg>,
+class CHistoryDlg : public CDarkDialogImpl<CHistoryDlg>,
                     public ExceptionHandler<CHistoryDlg, std::exception>
 {
 public:

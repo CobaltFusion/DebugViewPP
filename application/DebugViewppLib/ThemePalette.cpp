@@ -8,6 +8,17 @@ namespace debugviewpp {
 // ReadSystemColors() est implementee dans Colors.cpp (Task 2), pas ici : ce fichier
 // ne fait aucun appel Win32, ce qui le rend testable sans mock (voir Task 1 tests).
 
+// Light and high contrast: the buttons keep the system look, there is no hot or pressed face of their own.
+static void SetSystemButtonColors(ThemePalette& p, const SystemColors& s)
+{
+    p.buttonFace         = s.buttonFace;
+    p.buttonFaceHot      = s.buttonFace;
+    p.buttonFacePressed  = s.buttonFace;
+    p.buttonFaceDisabled = s.buttonFace;
+    p.buttonText         = s.buttonText;
+    p.textDisabled       = s.grayText;
+}
+
 ThemePalette BuildThemePalette(ThemeKind kind, const SystemColors& s)
 {
     ThemePalette p;
@@ -31,6 +42,7 @@ ThemePalette BuildThemePalette(ThemeKind kind, const SystemColors& s)
         // n'atteint pas ce seuil pour ce thème précis, se rabattre sur windowText, dont
         // le contraste avec window est lui garanti par la définition même du mode HC.
         p.separator               = (ContrastRatio(s.buttonShadow, s.window) >= 3.0) ? s.buttonShadow : s.windowText;
+        SetSystemButtonColors(p, s);
     }
     else if (kind == ThemeKind::Dark)
     {
@@ -51,6 +63,12 @@ ThemePalette BuildThemePalette(ThemeKind kind, const SystemColors& s)
         p.regexErrorBackground    = RGB(255, 100, 100); // ~6.84:1 avec texte noir
         p.regexErrorText          = RGB( 10,  10,  10);
         p.separator               = RGB(110, 110, 110); // >3:1 avec RGB(30,30,30)
+        p.buttonFace              = RGB( 51,  51,  51);
+        p.buttonFaceHot           = RGB( 65,  65,  65);
+        p.buttonFacePressed       = RGB( 40,  40,  40);
+        p.buttonFaceDisabled      = RGB( 35,  35,  35);
+        p.buttonText              = p.text;
+        p.textDisabled            = RGB(120, 120, 120);
     }
     else // Light
     {
@@ -68,6 +86,7 @@ ThemePalette BuildThemePalette(ThemeKind kind, const SystemColors& s)
         p.regexErrorBackground    = RGB(255, 100, 100);
         p.regexErrorText          = RGB( 10,  10,  10);
         p.separator               = RGB(208, 212, 208);
+        SetSystemButtonColors(p, s);
     }
     return p;
 }

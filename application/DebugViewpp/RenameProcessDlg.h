@@ -9,11 +9,12 @@
 #include "resource.h"
 
 #include "atleverything.h"
+#include "DarkDialog.h"
 
 namespace fusion {
 namespace debugviewpp {
 
-class CRenameProcessDlg : public CDialogImpl<CRenameProcessDlg>,
+class CRenameProcessDlg : public CDarkDialogImpl<CRenameProcessDlg>,
                           public ExceptionHandler<CRenameProcessDlg, std::exception>
 {
 public:
@@ -34,7 +35,6 @@ private:
     BOOL OnInitDialog(CWindow wndFocus, LPARAM lInitParam);
     void OnCancel(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnOk(UINT uNotifyCode, int nID, CWindow wndCtl);
-    void OnTypeSelChange(UINT uNotifyCode, int nID, CWindow wndCtl);
 
     std::wstring m_name;
 };

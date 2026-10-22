@@ -3,6 +3,7 @@ project(DebugView++Lib)
 add_library(${PROJECT_NAME}
     AnyFileReader.cpp
     BinaryFileReader.cpp
+    ButtonColors.cpp
     Colors.cpp
     ConfigFile.cpp
     Conversions.cpp

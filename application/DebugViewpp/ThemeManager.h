@@ -3,6 +3,7 @@
 #include "ThemeState.h"
 #include "DarkModeCompatibility.h"
 #include "ThemeMessages.h"
+#include "ThemeWindowRegistry.h"
 #include <cstdint>
 #include <windows.h>
 
@@ -47,6 +48,12 @@ public:
 
     DarkModeCompatibility& Compat() { return m_compat; }
 
+    // The dialogs that follow a theme change at runtime (see CDarkDialogImpl). Thread UI only.
+    void RegisterThemeWindow(HWND hwnd);
+    void UnregisterThemeWindow(HWND hwnd);
+    // Posts WM_APP_THEME_REFRESH_DIALOG to every registered window that still exists
+    void BroadcastThemeRefresh();
+
 private:
     ThemeManager() = default;
     ThemeManager(const ThemeManager&) = delete;
@@ -62,6 +69,7 @@ private:
     HWND                  m_mainHwnd       = nullptr;
     bool                  m_pending        = false;
     ThemeRefreshReason    m_pendingReasons = ThemeRefreshReason::None;
+    ThemeWindowRegistry   m_windows;
 };
 
 } // namespace debugviewpp
