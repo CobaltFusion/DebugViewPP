@@ -265,7 +265,7 @@ void CFilterDlg::OnLoad(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
         return;
     }
 
-    SetDlgItemTextA(*this, IDC_NAME, data.name.c_str());
+    ::SetDlgItemTextW(*this, IDC_NAME, WStr(data.name));
 
     auto msgFilters = m_messagePage.GetFilters();
     msgFilters.insert(msgFilters.end(), data.filter.messageFilters.begin(), data.filter.messageFilters.end());

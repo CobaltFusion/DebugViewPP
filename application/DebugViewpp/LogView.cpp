@@ -1816,15 +1816,10 @@ void CLogView::SetFocusLine(int line)
     ScrollToIndex(static_cast<int>(it - m_logLines.begin() - 1), false);
 }
 
-void CLogView::Add(int beginIndex, int line, const Message& msg)
+// The lines that were removed from the log file (history size) can not be shown anymore, this has to be done also
+// when the message itself is not shown, or the lines would refer to messages that are no longer there.
+void CLogView::TrimToHistory(int beginIndex)
 {
-    if (IsClearMessage(msg))
-    {
-        Clear();
-    }
-
-    // The lines that were removed from the log file (history size) can not be shown anymore, this has to be done also
-    // when the message itself is not shown, or the lines would refer to messages that are no longer there.
     auto it = m_logLines.begin();
     while (it != m_logLines.end() && it->line < beginIndex)
     {
@@ -1836,6 +1831,16 @@ void CLogView::Add(int beginIndex, int line, const Message& msg)
         m_dirty = true;
         m_changed = true;
     }
+}
+
+void CLogView::Add(int beginIndex, int line, const Message& msg)
+{
+    if (IsClearMessage(msg))
+    {
+        Clear();
+    }
+
+    TrimToHistory(beginIndex);
 
     if (!IsIncluded(msg))
     {

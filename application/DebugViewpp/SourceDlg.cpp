@@ -64,15 +64,13 @@ BOOL CSourceDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
     CenterWindow(GetParent());
     CComboBox combo(GetDlgItem(IDC_TYPE));
     combo.AddString(WStr(SourceTypeToString(SourceType::Udp)));
-    combo.AddString(WStr(SourceTypeToString(SourceType::Tcp)));
     combo.AddString(WStr(SourceTypeToString(SourceType::DebugViewAgent)));
 
     SetDlgItemText(IDC_NAME, m_name.c_str());
     switch (m_sourceType)
     {
     case SourceType::Udp: combo.SetCurSel(0); break;
-    case SourceType::Tcp: combo.SetCurSel(1); break;
-    case SourceType::DebugViewAgent: combo.SetCurSel(2); break;
+    case SourceType::DebugViewAgent: combo.SetCurSel(1); break;
     default: combo.SetCurSel(0); break;
     }
     SetDlgItemInt(IDC_PORT, m_port);

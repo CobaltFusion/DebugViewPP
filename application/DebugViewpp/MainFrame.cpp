@@ -760,13 +760,9 @@ void CMainFrame::HandleDroppedFile(const std::wstring& file)
 {
     SetTitle(file);
     auto ext = std::filesystem::path(file).extension().wstring();
-    if (IEquals(ext, L".exe"))
+    if (IEquals(ext, L".exe") || IEquals(ext, L".cmd") || IEquals(ext, L".bat"))
     {
-        Run(file);
-    }
-    else if (IEquals(ext, L".cmd") || IEquals(ext, L".bat"))
-    {
-        m_logSources.AddProcessReader(L"cmd.exe", wstringbuilder() << L"/Q /C \"" << file << "\"");
+        Run(file); // asks for confirmation, a dropped script must not start by itself
     }
     else
     {
@@ -2769,6 +2765,15 @@ void CMainFrame::OnLogHistory(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCt
     if (dlg.DoModal() == IDOK)
     {
         m_logFile.SetHistorySize(dlg.GetHistorySize());
+        int views = GetViewCount();
+        for (int i = 0; i < views; ++i)
+        {
+            auto& view = GetView(i);
+            view.BeginUpdate();
+            view.TrimToHistory(m_logFile.BeginIndex());
+            view.EndUpdate();
+        }
+        UpdateStatusBar();
     }
 }
 
@@ -2888,10 +2893,10 @@ void CMainFrame::AddLogSource(const SourceInfo& info)
     {
     case SourceType::DebugViewAgent: m_logSources.AddDbgviewReader(Str(info.address)); break;
     case SourceType::Udp: m_logSources.AddUDPReader(info.port); break;
-    case SourceType::Tcp: throw std::exception("SourceType::Tcp not implememted");
     default:
-        // do nothing
-        throw std::exception("SourceType not implememted");
+        // a throw here would leave the sources half replaced (see UpdateLogSources) or abort the start with a hand edited configuration
+        m_logSources.AddMessage(stringbuilder() << "Log source '" << Str(info.description).str() << "' is not supported (type " << SourceTypeToString(info.type) << ")");
+        break;
     }
 }
 

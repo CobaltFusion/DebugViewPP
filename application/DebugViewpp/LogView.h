@@ -285,6 +285,7 @@ public:
     int GetFocusLine() const;
     void SetFocusLine(int line);
     void Add(int beginIndex, int line, const Message& msg);
+    void TrimToHistory(int beginIndex);
     void BeginUpdate();
     bool EndUpdate();
     void ClearSelection();

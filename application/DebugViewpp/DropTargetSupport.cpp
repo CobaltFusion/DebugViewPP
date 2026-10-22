@@ -70,9 +70,13 @@ std::string GetCF_TEXT(IDataObject* pDataObject)
     if (pDataObject->GetData(&fmtetc, &stgmed) == S_OK)
     {
         // we asked for the data as a HGLOBAL, so access it appropriately
-        PVOID data = GlobalLock(stgmed.hGlobal);
-        result = std::string(static_cast<char*>(data));
-        GlobalUnlock(stgmed.hGlobal);
+        const auto* data = static_cast<const char*>(GlobalLock(stgmed.hGlobal));
+        if (data)
+        {
+            // the source decides the content: do not trust a terminating zero
+            result = std::string(data, strnlen(data, GlobalSize(stgmed.hGlobal)));
+            GlobalUnlock(stgmed.hGlobal);
+        }
 
         // release the data using the COM API
         ReleaseStgMedium(&stgmed);
@@ -113,14 +117,22 @@ STDMETHODIMP DropTargetSupport::Drop(IDataObject* pDataObject, DWORD /*grfKeySta
     if (QueryDataObject(pDataObject, CF_TEXT))
     {
         *pdwEffect = DROPEFFECT_COPY;
-        m_onDropped(WStr(GetCF_TEXT(pDataObject)));
+        const auto text = GetCF_TEXT(pDataObject);
+        if (!text.empty())
+        {
+            m_onDropped(WStr(text));
+        }
         return S_OK;
     }
 
     if (QueryDataObject(pDataObject, CF_HDROP))
     {
         *pdwEffect = DROPEFFECT_COPY;
-        m_onDropped(GetCF_HDROP(pDataObject));
+        const auto file = GetCF_HDROP(pDataObject);
+        if (!file.empty()) // several files give an empty name, that must not be handled as a dropped URL
+        {
+            m_onDropped(file);
+        }
     }
 
     return S_OK;
