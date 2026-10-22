@@ -67,9 +67,20 @@ int SocketReader::BeginReceive()
     DWORD count;
     DWORD flags = 0;
     m_fromLen = sizeof(m_from);
-    if (Win32::WSARecvFrom(m_socket, m_wsaBuf, 1, &count, &flags, m_from, m_fromLen, &m_overlapped, nullptr))
+    try
     {
-        return count;
+        if (Win32::WSARecvFrom(m_socket, m_wsaBuf, 1, &count, &flags, m_from, m_fromLen, &m_overlapped, nullptr))
+        {
+            return count;
+        }
+    }
+    catch (const Win32::Win32Error& e)
+    {
+        if (e.code().value() != WSAEMSGSIZE)
+        {
+            throw;
+        }
+        return static_cast<int>(m_buffer.size()); // datagram larger than the buffer: keep the truncated part
     }
 
     m_busy = true;
@@ -79,10 +90,20 @@ int SocketReader::BeginReceive()
 int SocketReader::CompleteReceive()
 {
     assert(m_busy);
-    DWORD flags = 0;
-    auto count = Win32::WSAGetOverlappedResult(m_socket, m_overlapped, false, flags);
     m_busy = false;
-    return count;
+    DWORD flags = 0;
+    try
+    {
+        return Win32::WSAGetOverlappedResult(m_socket, m_overlapped, false, flags);
+    }
+    catch (const Win32::Win32Error& e)
+    {
+        if (e.code().value() != WSAEMSGSIZE)
+        {
+            throw;
+        }
+        return static_cast<int>(m_buffer.size()); // datagram larger than the buffer: keep the truncated part
+    }
 }
 
 std::string SocketReader::GetProcessText() const

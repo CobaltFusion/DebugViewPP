@@ -269,7 +269,15 @@ void LogSources::ListenUntilUpdateEvent()
 
             assert((index < static_cast<int>(sources.size())) && "res.index out of range");
             auto logsource = sources[index];
-            logsource->Notify();
+            try
+            {
+                logsource->Notify();
+            }
+            catch (const std::exception& e)
+            {
+                // one failing source must not end the listen loop, the other sources keep capturing
+                AddMessage(stringbuilder() << "Error reading a log source: " << e.what());
+            }
             m_throttledUpdate();
         }
     }

@@ -35,7 +35,17 @@ void Throttle::operator()()
 
 void Throttle::PendingCall()
 {
-    m_fn();
+    try
+    {
+        m_fn();
+    }
+    catch (...)
+    {
+        // without this m_callPending would stay true and no call would ever be scheduled again
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_callPending = false;
+        throw;
+    }
     auto now = Clock::now();
     std::unique_lock<std::mutex> lock(m_mutex);
     if (m_lastCallTime > m_lastSchedulingTime)
