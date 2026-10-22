@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #include "windows.h"
 
@@ -51,7 +52,17 @@ public:
     ProcessProperties GetProcessProperties(DWORD uid) const;
 
 private:
+    struct KeyHash
+    {
+        size_t operator()(const std::pair<DWORD, std::wstring>& key) const
+        {
+            return std::hash<std::wstring>()(key.second) * 31 + key.first;
+        }
+    };
+
     std::unordered_map<DWORD, InternalProcessProperties> m_processProperties;
+    // (pid, name) -> uid, written only together with m_processProperties (GetUid, Clear); entries are never renamed
+    std::unordered_map<std::pair<DWORD, std::wstring>, DWORD, KeyHash> m_uidByPidAndName;
     DWORD m_unqiueId;
 };
 

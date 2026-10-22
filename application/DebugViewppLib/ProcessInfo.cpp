@@ -51,6 +51,7 @@ void ProcessInfo::Clear()
 {
     m_unqiueId = 0;
     m_processProperties.clear();
+    m_uidByPidAndName.clear();
 }
 
 size_t ProcessInfo::GetPrivateBytes()
@@ -144,18 +145,18 @@ std::wstring ProcessInfo::GetProcessNameByPid(DWORD processId)
 
 DWORD ProcessInfo::GetUid(DWORD processId, const std::wstring& processName)
 {
-    for (auto& item : m_processProperties)
+    auto key = std::make_pair(processId, processName);
+    auto found = m_uidByPidAndName.find(key);
+    if (found != m_uidByPidAndName.end())
     {
-        if (item.second.pid == processId && item.second.name == processName)
-        {
-            return item.first;
-        }
+        return found->second;
     }
 
     DWORD index = m_unqiueId;
     ++m_unqiueId;
 
     m_processProperties[index] = InternalProcessProperties(processId, processName, GetRandomProcessColor());
+    m_uidByPidAndName.emplace(std::move(key), index);
     return index;
 }
 

@@ -2118,6 +2118,45 @@ TEST(DebugViewPlusPlusTest, LogSourceAnyFileReaderResychronizeShrinkingFile)
     EXPECT_EQ(appendLines.size(), 3);
 }
 
+TEST(DebugViewPlusPlusTest, ProcessInfoGetUidIsStablePerPidAndName)
+{
+    ProcessInfo info;
+    const auto a = info.GetUid(10, L"a.exe");
+    EXPECT_EQ(info.GetUid(10, L"a.exe"), a);
+    const auto b = info.GetUid(10, L"b.exe");
+    const auto c = info.GetUid(11, L"a.exe");
+    EXPECT_NE(a, b);
+    EXPECT_NE(a, c);
+    EXPECT_NE(b, c);
+    EXPECT_EQ(a, 0u);
+    EXPECT_EQ(b, 1u);
+    EXPECT_EQ(c, 2u);
+
+    auto props = info.GetProcessProperties(11, L"a.exe");
+    EXPECT_EQ(props.uid, c);
+    EXPECT_EQ(props.pid, 11u);
+    EXPECT_EQ(props.name, L"a.exe");
+
+    info.Clear();
+    const auto again = info.GetUid(10, L"a.exe");
+    EXPECT_EQ(again, 0u);
+    EXPECT_EQ(info.GetProcessProperties(again).name, L"a.exe");
+    EXPECT_EQ(info.GetProcessProperties(10, L"a.exe").uid, again);
+}
+
+TEST(DebugViewPlusPlusTest, ProcessInfoGetUidScalesWithManyDistinctSources)
+{
+    ProcessInfo info;
+    const auto start = std::chrono::steady_clock::now();
+    for (DWORD i = 0; i < 100000; ++i)
+    {
+        EXPECT_EQ(info.GetUid(1, L"[UDP 10.0.0.1:" + std::to_wstring(i) + L"]"), i);
+    }
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    std::cout << "100000 distinct (pid, name) pairs: " << ms << " ms\n";
+    EXPECT_LT(ms, 5000);
+}
+
 // a file that is still empty (for example one that was just created by the program that is going to write to it) is
 // tailed until content appears, like any other file.
 TEST(DebugViewPlusPlusTest, LogSourceAnyFileReaderEmptyFile)
