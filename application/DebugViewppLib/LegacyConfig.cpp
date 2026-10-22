@@ -38,8 +38,15 @@ std::string_view WithoutBom(std::string_view text)
     return text;
 }
 
-void AddElement(const pugi::xml_node& element, LegacyNode& node)
+constexpr int MaxXmlDepth = 128; // the recursion below uses the stack, a hostile file could nest far deeper
+
+void AddElement(const pugi::xml_node& element, LegacyNode& node, int depth = 0)
 {
+    if (depth > MaxXmlDepth)
+    {
+        throw std::runtime_error("invalid XML: elements are nested too deep");
+    }
+
     if (element.first_attribute())
     {
         LegacyNode attributes;
@@ -57,7 +64,7 @@ void AddElement(const pugi::xml_node& element, LegacyNode& node)
         case pugi::node_element:
         {
             LegacyNode childNode;
-            AddElement(child, childNode);
+            AddElement(child, childNode, depth + 1);
             node.children.emplace_back(child.name(), std::move(childNode));
             break;
         }
