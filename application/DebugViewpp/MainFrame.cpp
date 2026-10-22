@@ -1244,46 +1244,6 @@ struct IconDeleter
 };
 using IconPtr = std::unique_ptr<std::remove_pointer_t<HICON>, IconDeleter>;
 
-// A 32-bit premultiplied alpha bitmap (what a menu item wants) with the icon, nullptr on failure.
-HBITMAP IconToMenuBitmap(HICON icon, int size)
-{
-    BITMAPINFO info = {};
-    info.bmiHeader.biSize = sizeof(info.bmiHeader);
-    info.bmiHeader.biWidth = size;
-    info.bmiHeader.biHeight = -size; // top-down
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB;
-    HDC dc = CreateCompatibleDC(nullptr);
-    void* bits = nullptr;
-    HBITMAP bitmap = dc != nullptr ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
-    if (bitmap == nullptr)
-    {
-        if (dc != nullptr)
-            DeleteDC(dc);
-        return nullptr;
-    }
-    const size_t count = static_cast<size_t>(size) * static_cast<size_t>(size);
-    auto* pixels = static_cast<uint32_t*>(bits);
-    HGDIOBJ old = SelectObject(dc, bitmap);
-    memset(bits, 0, count * sizeof(uint32_t));
-    DrawIconEx(dc, 0, 0, icon, size, size, 0, nullptr, DI_NORMAL);
-    const bool hasAlpha = std::any_of(pixels, pixels + count, [](uint32_t p) { return (p >> 24) != 0; });
-    if (!hasAlpha)
-    {
-        // an icon without alpha channel (the built-in ones): opaque where its mask says so, the mask is black there
-        std::vector<uint32_t> colors(pixels, pixels + count);
-        memset(bits, 0, count * sizeof(uint32_t));
-        DrawIconEx(dc, 0, 0, icon, size, size, 0, nullptr, DI_MASK);
-        for (size_t i = 0; i < count; ++i)
-            pixels[i] = (pixels[i] & 0x00FFFFFF) == 0 ? (colors[i] | 0xFF000000) : 0;
-    }
-    GdiFlush();
-    SelectObject(dc, old);
-    DeleteDC(dc);
-    return bitmap;
-}
-
 } // namespace
 
 int CMainFrame::IconPixelSize() const
@@ -1385,7 +1345,7 @@ bool CMainFrame::BuildIcons(const std::optional<std::filesystem::path>& iconDir)
             {
                 if (const IconPtr icon = commandIcon(command.id))
                 {
-                    if (HBITMAP bitmap = IconToMenuBitmap(icon.get(), size))
+                    if (HBITMAP bitmap = Win32::IconToArgbBitmap(icon.get(), size))
                         bitmaps[command.id] = bitmap;
                 }
             }

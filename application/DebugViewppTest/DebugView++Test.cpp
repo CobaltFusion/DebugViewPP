@@ -3426,6 +3426,76 @@ TEST(MaskedIconTest, ScalingKeepsTransparencyAndOpacity)
     ImageList_Destroy(himl);
 }
 
+static std::vector<uint32_t> BitmapPixels(HBITMAP bitmap, int size)
+{
+    std::vector<uint32_t> pixels(static_cast<size_t>(size) * size);
+    BITMAPINFO info = {};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = size;
+    info.bmiHeader.biHeight = -size;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    HDC dc = GetDC(nullptr);
+    GetDIBits(dc, bitmap, 0, size, pixels.data(), &info, DIB_RGB_COLORS);
+    ReleaseDC(nullptr, dc);
+    return pixels;
+}
+
+// 4x4 icon whose only coloured pixel is (1,1): red, with the given alpha. The AND mask makes only that pixel opaque.
+static HICON MakeIcon(uint32_t pixel11)
+{
+    BITMAPINFO info = {};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = 4;
+    info.bmiHeader.biHeight = -4;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP color = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    auto* pixels = static_cast<uint32_t*>(bits);
+    std::fill(pixels, pixels + 16, 0u);
+    pixels[1 * 4 + 1] = pixel11;
+    const BYTE maskBits[] = {0xF0, 0, 0xB0, 0, 0xF0, 0, 0xF0, 0}; // 1 = transparent, 4 bits per row padded to 16
+    HBITMAP mask = CreateBitmap(4, 4, 1, 1, maskBits);
+    ICONINFO ii = {};
+    ii.fIcon = TRUE;
+    ii.hbmColor = color;
+    ii.hbmMask = mask;
+    HICON icon = CreateIconIndirect(&ii);
+    DeleteObject(color);
+    DeleteObject(mask);
+    return icon;
+}
+
+TEST(MaskedIconTest, IconWithAlphaKeepsItsAlpha)
+{
+    HICON icon = MakeIcon(0x80FF0000);
+    ASSERT_NE(nullptr, icon);
+    HBITMAP bitmap = Win32::IconToArgbBitmap(icon, 4);
+    ASSERT_NE(nullptr, bitmap);
+    const auto pixels = BitmapPixels(bitmap, 4);
+    EXPECT_EQ(0x80u, pixels[1 * 4 + 1] >> 24);
+    EXPECT_EQ(0u, pixels[0] >> 24);
+    DeleteObject(bitmap);
+    DestroyIcon(icon);
+}
+
+TEST(MaskedIconTest, IconWithoutAlphaGetsItsAlphaFromTheMask)
+{
+    HICON icon = MakeIcon(0x00FF0000);
+    ASSERT_NE(nullptr, icon);
+    HBITMAP bitmap = Win32::IconToArgbBitmap(icon, 4);
+    ASSERT_NE(nullptr, bitmap);
+    const auto pixels = BitmapPixels(bitmap, 4);
+    EXPECT_EQ(0xFFFF0000u, pixels[1 * 4 + 1]); // opaque where the mask says so, colour kept
+    EXPECT_EQ(0u, pixels[0] >> 24);            // transparent elsewhere
+    EXPECT_EQ(0u, pixels[3 * 4 + 3] >> 24);
+    DeleteObject(bitmap);
+    DestroyIcon(icon);
+}
+
 } // namespace MaskedIconTest
 } // namespace debugviewpp
 } // namespace fusion

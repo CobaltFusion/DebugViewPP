@@ -619,6 +619,41 @@ HBITMAP CreateTopDownDib32(HDC dc, int width, int height, uint32_t** pixels)
 
 } // namespace
 
+HBITMAP IconToArgbBitmap(HICON icon, int size)
+{
+    if (icon == nullptr || size <= 0)
+        return nullptr;
+
+    HDC dc = CreateCompatibleDC(nullptr);
+    uint32_t* pixels = nullptr;
+    HBITMAP bitmap = dc != nullptr ? CreateTopDownDib32(dc, size, size, &pixels) : nullptr;
+    if (bitmap == nullptr)
+    {
+        if (dc != nullptr)
+            DeleteDC(dc);
+        return nullptr;
+    }
+    const size_t count = static_cast<size_t>(size) * static_cast<size_t>(size);
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    memset(pixels, 0, count * sizeof(uint32_t));
+    DrawIconEx(dc, 0, 0, icon, size, size, 0, nullptr, DI_NORMAL);
+    GdiFlush(); // GDI batches its drawing: the pixels of the DIB can only be read after this
+    const bool hasAlpha = std::any_of(pixels, pixels + count, [](uint32_t p) { return (p >> 24) != 0; });
+    if (!hasAlpha)
+    {
+        // an icon without alpha channel (an older user .ico of 4, 8 or 24 bits): opaque where its mask says so, the mask is black there
+        std::vector<uint32_t> colors(pixels, pixels + count);
+        memset(pixels, 0, count * sizeof(uint32_t));
+        DrawIconEx(dc, 0, 0, icon, size, size, 0, nullptr, DI_MASK);
+        GdiFlush();
+        for (size_t i = 0; i < count; ++i)
+            pixels[i] = (pixels[i] & 0x00FFFFFF) == 0 ? (colors[i] | 0xFF000000) : 0;
+    }
+    SelectObject(dc, old);
+    DeleteDC(dc);
+    return bitmap;
+}
+
 HICON MaskedImageToArgbIcon(HIMAGELIST himl, int index, int size)
 {
     int cx = 0;

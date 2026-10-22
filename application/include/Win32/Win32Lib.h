@@ -239,6 +239,9 @@ int ScaleToDpi(int pixelsAt96Dpi, UINT dpi);
 // An image of a masked image list (ILC_MASK, no alpha: the built-in toolbar) as an icon with a true alpha channel (0 where the
 // image is transparent), scaled to size x size with a bilinear filter that keeps the alpha. nullptr on failure.
 HICON MaskedImageToArgbIcon(HIMAGELIST himl, int index, int size);
+// An icon as a 32-bit top-down bitmap with an alpha channel (what a menu item wants), size x size. An icon without alpha channel gets
+// its alpha from its mask. The caller owns the bitmap. nullptr on failure.
+HBITMAP IconToArgbBitmap(HICON icon, int size);
 int GetSmallIconSize(UINT dpi); // SM_CXSMICON at that DPI (GetSystemMetricsForDpi), scaled from the 96 DPI value on older Windows
 int ScaleBetweenDpi(int pixels, UINT fromDpi, UINT toDpi);
 
