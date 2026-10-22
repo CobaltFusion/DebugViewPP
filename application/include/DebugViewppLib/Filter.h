@@ -12,6 +12,7 @@
 #include "atlbase.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 #include <unordered_map>
 
@@ -50,8 +51,8 @@ bool SameDefinition(const Filter& a, const Filter& b);
 bool SameDefinition(const std::vector<Filter>& a, const std::vector<Filter>& b);
 bool SameDefinition(const LogFilter& a, const LogFilter& b);
 
-bool IsIncluded(std::vector<Filter>& filters, const std::string& text, MatchColors& matchColors);
-bool MatchFilterType(const std::vector<Filter>& filters, FilterType::type type, const std::string& text);
+bool IsIncluded(std::vector<Filter>& filters, std::string_view text, MatchColors& matchColors);
+bool MatchFilterType(const std::vector<Filter>& filters, FilterType::type type, std::string_view text);
 
 std::string MatchKey(const RegexMatch& match, MatchType::type matchType);
 

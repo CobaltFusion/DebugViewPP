@@ -117,7 +117,7 @@ bool SameDefinition(const LogFilter& a, const LogFilter& b)
     return SameDefinition(a.messageFilters, b.messageFilters) && SameDefinition(a.processFilters, b.processFilters);
 }
 
-bool IsIncluded(std::vector<Filter>& filters, const std::string& text, MatchColors& matchColors)
+bool IsIncluded(std::vector<Filter>& filters, std::string_view text, MatchColors& matchColors)
 {
     for (auto& filter : filters)
     {
@@ -168,7 +168,7 @@ bool IsIncluded(std::vector<Filter>& filters, const std::string& text, MatchColo
     return !includeFilterPresent || included;
 }
 
-bool MatchFilterType(const std::vector<Filter>& filters, FilterType::type type, const std::string& text)
+bool MatchFilterType(const std::vector<Filter>& filters, FilterType::type type, std::string_view text)
 {
     for (auto& filter : filters)
     {

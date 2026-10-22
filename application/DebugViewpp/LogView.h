@@ -435,6 +435,7 @@ private:
     bool IsClearMessage(const Message& msg) const;
     bool IsBeepMessage(const Message& msg) const;
     bool IsIncluded(const Message& msg);
+    bool IsIncluded(std::string_view processName, std::string_view text);
     bool MatchFilterType(FilterType::type type, const Message& msg) const;
     TextColor GetTextColor(const Message& msg) const;
     void ResetFilters();

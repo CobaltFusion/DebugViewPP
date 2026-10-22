@@ -179,7 +179,7 @@ static std::wstring PreprocessAndFilter(const std::wstring& wide)
     }
     if (terms.size() <= 1)
         return wide;
-    std::wstring result;
+    std::wstring result = L"(?m)^"; // same as CLogView: one attempt per line start
     for (auto& t : terms) if (!t.empty()) result += L"(?=.*" + t + L")";
     return result;
 }

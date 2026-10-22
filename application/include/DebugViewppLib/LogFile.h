@@ -6,6 +6,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 #include "DebugviewppLib/Colors.h"
 #include "DebugviewppLib/ProcessInfo.h"
@@ -39,6 +40,10 @@ public:
     int EndIndex() const;
     int Count() const; // the number of messages that are available
     Message operator[](int i) const;
+    // The text and the process name of a message without building a Message (filtering needs nothing else, and this is much faster).
+    // Both are only valid until the next call of Text() or ProcessName().
+    std::string_view Text(int i) const;
+    const std::string& ProcessName(int i) const;
 
     // the maximum number of messages to keep, 0 is unlimited. The oldest messages are removed in blocks, so up to a block of messages
     // more than this can be kept, but never less (if there are as many).
@@ -66,6 +71,7 @@ private:
     int m_firstIndex = 0; // the index of m_messages[0], the messages before it were removed
     ProcessInfo m_processInfo;
     mutable indexedstorage::SnappyStorage m_storage;
+    mutable std::vector<std::string> m_processNames; // the process name as UTF-8 by uid, empty until it was asked for
     //    indexedstorage::VectorStorage m_storage;
     int m_historySize = 0;
 };

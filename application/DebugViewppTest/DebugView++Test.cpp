@@ -1412,6 +1412,87 @@ TEST(DebugViewPlusPlusTest, LogFileHistorySize)
     EXPECT_EQ(logFile[0].text, "again");
 }
 
+TEST(DebugViewPlusPlusTest, LogFileTextAndProcessNameMatchTheMessage)
+{
+    FILETIME time = {};
+    LogFile logFile;
+    const std::vector<std::string> processes = {"alpha.exe", "beta.exe", "", "gamma.exe"};
+    for (int i = 0; i < 1000; ++i) // more than 2 blocks of 400, the last one is not compressed yet
+    {
+        logFile.Add(Message(i, time, 1 + i % 4, processes[i % 4], i % 7 == 0 ? std::string() : "message " + std::to_string(i)));
+    }
+
+    for (int i = logFile.BeginIndex(); i < logFile.EndIndex(); ++i)
+    {
+        const auto message = logFile[i];
+        ASSERT_EQ(std::string(logFile.Text(i)), message.text) << i;
+        ASSERT_EQ(logFile.ProcessName(i), message.processName) << i;
+    }
+
+    // after the history size removed the oldest blocks, and after Clear (the uid starts again)
+    logFile.SetHistorySize(300);
+    EXPECT_EQ(logFile.Text(999), "message 999");
+    EXPECT_EQ(logFile.ProcessName(999), logFile[999].processName);
+    logFile.Clear();
+    logFile.Add(Message(0, time, 1, "other.exe", "again"));
+    EXPECT_EQ(logFile.Text(0), "again");
+    EXPECT_EQ(logFile.ProcessName(0), "other.exe");
+}
+
+TEST(DebugViewPlusPlusTest, LogFileTextIsFasterThanBuildingAMessage)
+{
+    FILETIME time = {};
+    LogFile logFile;
+    for (int i = 0; i < 100000; ++i)
+    {
+        logFile.Add(Message(i, time, 1 + i % 20, "process" + std::to_string(i % 20) + ".exe", "a log line of about a hundred characters, with the number " + std::to_string(i) + " in it, like a real one would have"));
+    }
+
+    const auto measure = [&](auto read) {
+        size_t total = 0;
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = logFile.BeginIndex(); i < logFile.EndIndex(); ++i)
+        {
+            total += read(i);
+        }
+        EXPECT_GT(total, 0u);
+        return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+    };
+    const auto message = measure([&](int i) { const auto m = logFile[i]; return m.text.size() + m.processName.size(); });
+    const auto text = measure([&](int i) { return logFile.Text(i).size() + logFile.ProcessName(i).size(); });
+    std::cout << "[   INFO   ] 100000 lines: Message " << message << " us, Text and ProcessName " << text << " us" << std::endl;
+    EXPECT_LT(text * 2, message); // measured: about 3 times faster
+}
+
+TEST(DebugViewPlusPlusTest, QuickFilterAndPatternAnchoredPerLineIsTheSameButFaster)
+{
+    const std::string unanchored = "(?=.*foo)(?=.*bar)";
+    const std::string anchored = "(?m)^" + unanchored;
+    const Regex before(unanchored, true);
+    const Regex after(anchored, true);
+
+    for (const std::string text : {"foo bar", "BAR then Foo", "foo", "bar", "", "xfoo\nbar foo", "foo\nbar", "bar\nfoo bar\nxx", "foo bar\n", "\nfoo\nbar"})
+    {
+        EXPECT_EQ(before.Search(text), after.Search(text)) << text;
+    }
+    EXPECT_TRUE(after.Search("a\nfoo bar"));    // both terms on the second line
+    EXPECT_FALSE(after.Search("foo\nbar"));     // on different lines
+    EXPECT_TRUE(after.Search("bar foo"));
+
+    const std::string line(100, 'x');
+    const auto time = [&](const Regex& re) {
+        const auto start = std::chrono::steady_clock::now();
+        int found = 0;
+        for (int i = 0; i < 20000; ++i)
+        {
+            found += re.Search(line) ? 1 : 0;
+        }
+        EXPECT_EQ(0, found);
+        return std::chrono::steady_clock::now() - start;
+    };
+    EXPECT_LT(time(after) * 5, time(before)); // a plain ^ was measured 37 times faster, so this has a wide margin
+}
+
 TEST(DebugViewPlusPlusTest, LogSourcesReceiveMessages)
 {
     ActiveExecutorClient executor;

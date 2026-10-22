@@ -35,6 +35,7 @@ void LogFile::Clear()
     m_storage.Clear();
     m_storage.shrink_to_fit();
     m_processInfo.Clear();
+    m_processNames.clear();
 }
 
 void LogFile::Add(const Message& msg)
@@ -82,6 +83,26 @@ Message LogFile::operator[](int i) const
     auto& msg = m_messages[i - m_firstIndex];
     auto props = m_processInfo.GetProcessProperties(msg.uid);
     return Message(msg.time, msg.systemTime, props.pid, Str(props.name).str(), m_storage[i], props.color);
+}
+
+std::string_view LogFile::Text(int i) const
+{
+    return m_storage.View(i);
+}
+
+const std::string& LogFile::ProcessName(int i) const
+{
+    const auto uid = m_messages[i - m_firstIndex].uid;
+    if (uid >= m_processNames.size())
+    {
+        m_processNames.resize(uid + 1);
+    }
+    auto& name = m_processNames[uid];
+    if (name.empty())
+    {
+        name = Str(m_processInfo.GetProcessProperties(uid).name).str();
+    }
+    return name;
 }
 
 int LogFile::GetHistorySize() const
