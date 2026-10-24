@@ -12,6 +12,15 @@
 - Les icônes s'affichent aussi dans **tous les menus** (barre de menus et menus contextuels), avec le même nommage `ID_<COMMANDE>.ico` que la barre d'outils (par exemple `ID_APP_EXIT.ico`) ; ces icônes sont facultatives : sans fichier, la commande garde son icône d'origine si elle en a une, sinon aucune.
 - La taille des icônes suit la mise à l'échelle de l'affichage (DPI), pour la barre d'outils comme pour les menus, y compris les icônes d'origine ; une icône qui ne contient qu'une image de 16 px est simplement redimensionnée.
 
+### Boîtes de dialogue en thème sombre
+
+- Un noyau commun (`DarkDialogCore`, `CDarkDialogImpl`) remplace les quatre copies du dessin des boutons : la barre Find, la barre Filter, « What's New » et le nom d'un jeu d'icônes l'utilisent. **About**, **Log History** et **Run** sont désormais sombres ; **Rename process**, **Source** (liste déroulante et adresse IP) et **RegEx** utilisent le noyau mais n'ont pas été contrôlés.
+- Un bouton désactivé a sa propre couleur de face ; le bouton par défaut a une bordure accentuée ; les couleurs des boutons sont dans la palette du thème.
+- Une boîte ouverte suit un changement de thème (Auto, Always Dark, Always Light) sans être fermée.
+- **Filter** (grille, en-tête et onglets) et **Input Sources** sont sombres ; les boîtes **Ouvrir/Enregistrer** utilisent les boîtes de dialogue d'éléments communs du système (`IFileDialog`), sombres elles aussi ; les messages passent par `DarkMessageBox` (crochet `WH_CBT` limité à l'appel).
+- Le choix de la police a sa propre boîte (nom, taille, gras, italique, aperçu) : celle du système a des listes dessinées avec les couleurs système, donc claires. Le choix d'une couleur garde la boîte du système avec le thème appliqué (non contrôlée en direct).
+- Le script `utils/dark-dialog-audit.ps1` ouvre les boîtes en thème sombre et mesure la part de pixels clairs (seuil 15 %).
+
 ### Fusion avec la 1.30 du remote
 
 - Fusion avec la v1.30 du dépôt amont (remote) ; ses notes sont reprises plus bas, des entrées **v1.31.0.0** à **v1.21.0.0**.
@@ -24,6 +33,24 @@
 ### Correctifs
 
 - **Correctif** : le démarrage ne montre plus de flash blanc en thème sombre.
+- **Correctif** : l'interface se redimensionne correctement lors d'un changement d'échelle d'affichage à chaud (barre de menus, barre d'outils, onglets, en-tête de liste).
+- **Correctif** : les champs Find et Filter de la barre d'outils sont plus larges (Find +50 %, Filter +50 % de plus) et leurs boutons Next/Previous ne sont plus cachés en écran à forte mise à l'échelle ; les largeurs des bandes suivent l'échelle d'affichage dès le démarrage.
+- **Correctif** : après un changement d'échelle à chaud, les contrôles des barres Find et Filter n'étaient plus mis à l'échelle deux fois (police et hauteur trop grandes) ; la fenêtre restaurée sur un écran à forte échelle ne double plus de taille au démarrage.
+- **Correctif** : le texte de l'en-tête de liste en thème sombre utilise la police de la liste (et non la petite police système), et le bouton de fermeture des onglets suit la mise à l'échelle.
+- **Correctif** : la boîte « What's New » suit la mise à l'échelle de l'écran (le texte était affiché à l'échelle du système).
+- **Correctif** : une position de fenêtre enregistrée plus grande que l'écran, ou à cheval sur deux écrans, est ramenée dans la zone de travail de l'écran qui en contient le plus ; les menus s'ouvrent alors à la même échelle que la fenêtre.
+- **Correctif** : au démarrage sur un écran dont l'échelle diffère de celle du système, la barre de menus, les onglets et la barre d'état utilisent l'échelle de la fenêtre (ils restaient minuscules).
+- **Correctif** : dans la grille de **Filter**, la cellule en cours d'édition est sombre en thème sombre ; les largeurs des colonnes suivent l'échelle d'affichage et la colonne « Filter » prend toute la largeur restante, y compris quand la boîte est redimensionnée.
+- **Correctif** : la capture continue après un datagramme UDP plus grand que le tampon (il est conservé tronqué au lieu d'arrêter toute la capture) ou après l'échec d'une source : l'erreur est écrite dans le log et la boucle d'écoute continue ; un rafraîchissement de l'affichage qui échoue ne bloque plus les suivants.
+- **Correctif** : réduire la taille de l'historique (Log, History...) retire aussi, dans chaque vue, les lignes qui renvoient aux messages supprimés ; déposer un script `.cmd` ou `.bat` sur la fenêtre demande confirmation avant de l'exécuter ; une source de type non pris en charge ne lève plus d'exception ; TCP n'est plus proposé dans la boîte d'une source (non implémenté) ; un dépôt vide ou de plusieurs fichiers est ignoré ; le nom d'un filtre chargé n'a plus d'accents corrompus.
+- **Correctif** : la lecture d'un ancien fichier XML de configuration refuse les éléments imbriqués sur plus de 128 niveaux (erreur claire au lieu d'un débordement de pile sur un fichier corrompu).
+- **Correctif** : les icônes avec transparence (32 bits) ou avec masque sont lues de façon fiable : GDI est vidé (`GdiFlush`) avant la lecture des pixels du bitmap des icônes de menu et de barre d'outils.
+- **Correctif** : `DebugViewConsole` : les options `-q` (compteur de performance) et `-t` (onglets) étaient inversées.
+- **Correctif** : un fichier de log suivi peut désormais être renommé (rotation) ou supprimé pendant qu'il est ouvert dans DebugView++.
+- **Correctif** : un fichier chargé sans suivi affiche sa dernière ligne même sans retour à la ligne, et n'est plus gardé ouvert.
+- **Correctif** : les fichiers UTF-16 et UTF-8 (avec BOM) sont désormais réellement suivis (les lignes ajoutées apparaissent), sans bloquer la capture pendant leur lecture ; le BOM n'est plus affiché.
+- **Correctif** : la recherche des processus est instantanée, même avec des milliers de sources distinctes (par exemple une source UDP avec un port source différent par message).
+- **Performance** : le filtre rapide « mot1 AND mot2 » est nettement plus rapide (le motif est évalué une fois par ligne au lieu d'une fois par caractère), et le filtrage lit le texte et le nom du processus sans construire un message complet (environ 6 fois plus rapide à la lecture).
 
 ## v1.31.8.0 — 2026-10-16
 

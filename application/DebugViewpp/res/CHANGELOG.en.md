@@ -12,6 +12,15 @@
 - Icons are also shown in **all menus** (menu bar and context menus), with the same `ID_<COMMAND>.ico` naming as the toolbar (for example `ID_APP_EXIT.ico`); these icons are optional: without a file, a command keeps its built-in icon if it has one, otherwise none.
 - The icon size follows the display scaling (DPI), for the toolbar and the menus alike, built-in icons included; an icon that only has a 16 px image is simply resized.
 
+### Dialogs in the dark theme
+
+- A common core (`DarkDialogCore`, `CDarkDialogImpl`) replaces the four copies of the button painting: the Find bar, the Filter bar, "What's New" and the icon set name box use it. **About**, **Log History** and **Run** are now dark; **Rename process**, **Source** (drop-down list and IP address) and **RegEx** use the core but were not checked.
+- A disabled button has a face color of its own; the default button has an accent border; the button colors are part of the theme palette.
+- An open dialog follows a theme change (Auto, Always Dark, Always Light) without being closed.
+- **Filter** (grid, header and tabs) and **Input Sources** are dark; the **Open/Save** boxes use the common item dialogs of the system (`IFileDialog`), dark as well; the message boxes go through `DarkMessageBox` (a `WH_CBT` hook limited to the call).
+- The font choice has a dialog of its own (name, size, bold, italic, sample): the one of the system has lists painted with the system colors, so they stay light. The color choice keeps the system dialog with the theme applied (not checked live).
+- The `utils/dark-dialog-audit.ps1` script opens the dialogs in the dark theme and measures the share of light pixels (threshold 15 %).
+
 ### Merge with remote 1.30
 
 - Merged with upstream (remote) v1.30; its notes are included below, as entries **v1.31.0.0** to **v1.21.0.0**.
@@ -24,6 +33,24 @@
 ### Fixes
 
 - **Fix**: startup no longer flashes white in the dark theme.
+- **Fix**: the UI resizes correctly when the display scaling changes while the application is running (menu bar, toolbar, tabs, list header).
+- **Fix**: the Find and Filter fields of the toolbar are wider (Find +50 %, Filter 50 % more than that) and their Next/Previous buttons are no longer hidden on a high scaling display; the widths of the bands follow the display scaling from the start.
+- **Fix**: after a live scaling change the controls of the Find and Filter bars were scaled twice (font and height too big); a window restored on a high scaling monitor no longer doubles in size at startup.
+- **Fix**: the text of the list header in the dark theme uses the font of the list (not the small system font), and the close button of the tabs follows the scaling.
+- **Fix**: the "What's New" box follows the display scaling (its text was drawn at the scaling of the system).
+- **Fix**: a saved window position larger than the monitor, or straddling two monitors, is brought back into the work area of the monitor that has most of it; the menus then open at the same scaling as the window.
+- **Fix**: at startup on a monitor whose scaling differs from the one of the system, the menu bar, the tabs and the status bar use the scaling of the window (they stayed tiny).
+- **Fix**: in the grid of **Filter**, the cell being edited is dark in the dark theme; the column widths follow the display scaling and the "Filter" column takes all the remaining width, also when the box is resized.
+- **Fix**: the capture goes on after a UDP datagram larger than the buffer (it is kept truncated instead of stopping the whole capture) or after a source fails: the error is written to the log and the listen loop goes on; a display refresh that fails no longer blocks the next ones.
+- **Fix**: reducing the history size (Log, History...) also removes, in every view, the lines that refer to the removed messages; dropping a `.cmd` or `.bat` script on the window asks for a confirmation before running it; a source of an unsupported type no longer throws; TCP is no longer offered in the source box (not implemented); an empty drop or a drop of several files is ignored; the name of a loaded filter no longer has corrupted accents.
+- **Fix**: reading an old XML configuration file refuses elements nested more than 128 levels (a clear error instead of a stack overflow on a corrupted file).
+- **Fix**: icons with transparency (32 bits) or with a mask are read reliably: GDI is flushed (`GdiFlush`) before the pixels of the bitmap of the menu and toolbar icons are read.
+- **Fix**: `DebugViewConsole`: the `-q` (performance counter) and `-t` (tabs) options were swapped.
+- **Fix**: a followed log file can now be renamed (rotated) or deleted while it is open in DebugView++.
+- **Fix**: a file loaded without following now shows its last line even without a trailing newline, and is no longer kept open.
+- **Fix**: UTF-16 and UTF-8 (with BOM) files are now really followed (appended lines show up) without blocking the capture while they are read; the BOM is no longer displayed.
+- **Fix**: the process lookup is instant, even with thousands of distinct sources (for example a UDP source with a different source port per message).
+- **Performance**: the quick filter "word1 AND word2" is much faster (the pattern is tried once per line instead of once per character), and filtering reads the text and the process name without building a full message (about 6 times faster to read).
 
 ## v1.31.8.0 — 2026-10-16
 
