@@ -4,6 +4,8 @@
 // http://www.boost.org/LICENSE_1_0.txt)
 
 #include "FilterDlg.h"
+#include "FileDialogs.h"
+#include "DarkMessageBox.h"
 
 #include "atleverything.h"
 
@@ -54,6 +56,7 @@ void InitializeCustomColors()
 bool CustomColorsInitialized = (InitializeCustomColors(), true);
 
 BEGIN_MSG_MAP2(CFilterDlg)
+    CHAIN_MSG_MAP(CDarkDialogImpl<CFilterDlg>)
     MSG_WM_INITDIALOG(OnInitDialog)
     MSG_WM_DESTROY(OnDestroy)
     MSG_WM_SIZE(OnSize)
@@ -197,14 +200,16 @@ void CFilterDlg::SelectTab(int tab)
 
 void CFilterDlg::OnSave(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    CFileDialog dlg(0, L".json", m_name.c_str(), OFN_OVERWRITEPROMPT | OFN_HIDEREADONLY,
+    FileDialogOptions options;
+    options.title = L"Save DebugView Filter";
+    options.defaultExtension = L".json";
+    options.initialPath = m_name;
+    options.filter =
         L"JSON Files (*.json)\0*.json\0"
         L"All Files\0*.*\0"
-        L"\0",
-        nullptr);
-    dlg.m_ofn.nFilterIndex = 0;
-    dlg.m_ofn.lpstrTitle = L"Save DebugView Filter";
-    if (dlg.DoModal() != IDOK)
+        L"\0";
+    const std::wstring fileName = SaveFileName(*this, options);
+    if (fileName.empty())
     {
         return;
     }
@@ -216,35 +221,34 @@ void CFilterDlg::OnSave(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 
     try
     {
-        SaveFilterFile(std::filesystem::path(dlg.m_szFileName), Str(name), filter);
+        SaveFilterFile(std::filesystem::path(fileName), Str(name), filter);
     }
     catch (const std::exception& ex)
     {
-        MessageBox(WStr(ex.what()), L"Save DebugView Filter", MB_ICONERROR | MB_OK);
+        DarkMessageBox::Show(*this, WStr(ex.what()), L"Save DebugView Filter", MB_ICONERROR | MB_OK);
     }
 }
 
 void CFilterDlg::OnLoad(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    std::wstring path;
-    CFileDialog dlg(1, L".json", m_name.c_str(), OFN_FILEMUSTEXIST | OFN_HIDEREADONLY,
+    FileDialogOptions options;
+    options.title = L"Load DebugView Filter";
+    options.defaultExtension = L".json";
+    options.initialPath = m_name;
+    options.filter =
         L"JSON Files (*.json)\0*.json\0"
         L"XML Files of older versions (*.xml)\0*.xml\0"
         L"All Files\0*.*\0"
-        L"\0",
-        nullptr);
-    dlg.m_ofn.nFilterIndex = 0;
-    dlg.m_ofn.lpstrTitle = L"Load DebugView Filter";
+        L"\0";
 
     wchar_t szPath[MAX_PATH];
     if (SUCCEEDED(SHGetFolderPath(nullptr, CSIDL_PERSONAL, nullptr, 0, szPath)))
     {
-        path = szPath; // bug gevonden met PVS studio!!
-        path += L"\\DebugView++ Filters";
-        dlg.m_ofn.lpstrInitialDir = path.c_str();
+        options.initialPath = std::wstring(szPath) + L"\\DebugView++ Filters\\" + m_name; // the folder where the dialog opens
     }
 
-    if (dlg.DoModal() != IDOK)
+    const std::wstring fileName = OpenFileName(*this, options);
+    if (fileName.empty())
     {
         return;
     }
@@ -253,15 +257,15 @@ void CFilterDlg::OnLoad(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
     try
     {
         std::string message;
-        data = LoadFilterFile(std::filesystem::path(dlg.m_szFileName), message);
+        data = LoadFilterFile(std::filesystem::path(fileName), message);
         if (!message.empty())
         {
-            MessageBox(WStr(message), L"Load DebugView Filter", MB_ICONINFORMATION | MB_OK);
+            DarkMessageBox::Show(*this, WStr(message), L"Load DebugView Filter", MB_ICONINFORMATION | MB_OK);
         }
     }
     catch (const std::exception& ex)
     {
-        MessageBox(WStr(ex.what()), L"Load DebugView Filter", MB_ICONERROR | MB_OK);
+        DarkMessageBox::Show(*this, WStr(ex.what()), L"Load DebugView Filter", MB_ICONERROR | MB_OK);
         return;
     }
 
@@ -306,7 +310,7 @@ void CFilterDlg::OnOk(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*/)
     catch (RegexError& ex)
     {
         SelectTab(static_cast<int>(pPage == &m_processPage));
-        MessageBox(WStr(L"Regular expression syntax error: " + WStr(std::string(ex.what())).str()), win32::LoadWString(IDR_APPNAME).c_str(), MB_ICONERROR | MB_OK);
+        DarkMessageBox::Show(*this, WStr(L"Regular expression syntax error: " + WStr(std::string(ex.what())).str()), win32::LoadWString(IDR_APPNAME).c_str(), MB_ICONERROR | MB_OK);
         pPage->ShowError();
         return;
     }

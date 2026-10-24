@@ -3,8 +3,10 @@ project(DebugviewppTest)
 add_executable(${PROJECT_NAME}
     DebugView++Test.cpp
     DarkDialogTest.cpp
+    FileDialogFilterTest.cpp
     ../DebugViewpp/ThemeState.cpp
     ../DebugViewpp/DarkDialogClassify.cpp
+    ../DebugViewpp/FileDialogFilter.cpp
 )
 
 target_link_libraries(${PROJECT_NAME}

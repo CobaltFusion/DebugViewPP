@@ -114,6 +114,16 @@ Palette definitions (`ThemePalette`, `ThemeKind`) live in `DebugViewppLib` (`inc
 - **ThemeManager** — applies the active theme to the app and its windows.
 - **DarkModeCompatibility** — detects OS dark-mode support (official DWM attribute on Windows 11 22000+ vs. legacy private APIs) per `NativeControlRole` (ListView, Header, Toolbar, Rebar, Tab, ...) and must be initialized before `CMainFrame` is created.
 
+Dialogs (dark theme):
+- **DarkDialogCore** (`DarkDialogCore.h/.cpp`) — stateless core (background, `WM_CTLCOLOR*`, push buttons, title bar, `ApplyTree`, dark painting of `SysTabControl32`). **CDarkDialogImpl<T, TBase>** (`DarkDialog.h`) is the mixin of the application dialogs: put `CHAIN_MSG_MAP(CDarkDialogImpl<T>)` first in the message map; it registers the window in `ThemeManager` (`ThemeWindowRegistry`) so an open dialog follows a theme change; override `OnThemeApplied()` for more.
+- **System dialogs**: open/save use `IFileDialog` (`FileDialogs.h`, which is dark, unlike `CFileDialog`; the filter string is parsed by `FileDialogFilter`); message boxes go through `DarkMessageBox::Show` (a thread `WH_CBT` hook limited to the call); the font choice is `CFontPickerDlg` (the `ChooseFont` lists are painted with system colors and stay light); the color choice is `ColorDialog` (hook of WTL, `CDarkDialogImpl` on top).
+- **Property grid**: `CPropertyGridCtrl::SetColors` and `OnInplaceCreated` (library `Libraries/PropertyGrid`), applied by `ApplyGridTheme` (`GridTheme.h`), which also paints the header of the grid in the dark theme.
+- `utils/dark-dialog-audit.ps1 -Exe bin\Release\Debugviewpp.exe -OutDir <dir>` opens the dialogs in the dark theme and measures the share of light pixels (< 15 % expected); it exports and re-imports the registry key of the application.
+
+### DPI
+
+`CMainFrame::OnDpiChanged` ignores the message sent from `OnCreate` (the controls do not exist yet); the dialogs of the rebar (`FindDlg`, `FilterBar`) are scaled by Windows itself on a live change (`RescaleDialogForDpi` only updates the `CDialogResize` layout when the dialog font shows it); the widths of the rebar bands given in `OnCreate` are multiplied by `m_dpi / 96`.
+
 ### Namespaces
 
 All library code lives in `namespace fusion::debugviewpp`. CobaltFusion utilities are in `namespace fusion`.

@@ -5,6 +5,19 @@
 
 #include "permissive_fixes.h"
 #include <algorithm>
+#include <functional>
+
+// Colors of the grid (CPropertyGridImpl::SetColors); the default ones are the system colors.
+struct PropertyGridColors
+{
+	COLORREF background;
+	COLORREF text;
+	COLORREF selectionBackground;
+	COLORREF selectionText;
+	COLORREF disabledBackground;
+	COLORREF disabledText;
+	COLORREF border;
+};
 
 /////////////////////////////////////////////////////////////////////////////
 // CPropertyGrid - A simple grid control
@@ -190,6 +203,8 @@ public:
 
 	CHeaderCtrl m_ctrlHeader;
 	PROPERTYDRAWINFO m_di;
+	bool m_customColors = false;
+	CBrush m_bkBrush; // the background of the in-place editors
 	CFont m_TextFont;
 	CFont m_CategoryFont;
 	CPen m_BorderPen;
@@ -222,6 +237,36 @@ public:
 			_Init();
 		return bRet;
 	}
+
+	// Colors of the grid instead of the system colors (the dark theme). They stay when the settings of the system change.
+	void SetColors(const PropertyGridColors& colors)
+	{
+		m_customColors = true;
+		m_di.clrText = colors.text;
+		m_di.clrBack = colors.background;
+		m_di.clrSelText = colors.selectionText;
+		m_di.clrSelBack = colors.selectionBackground;
+		m_di.clrDisabled = colors.disabledText;
+		m_di.clrDisabledBack = colors.disabledBackground;
+		m_di.clrBorder = colors.border;
+		if (!m_BorderPen.IsNull())
+			m_BorderPen.DeleteObject();
+		m_di.Border = m_BorderPen.CreatePen(PS_SOLID, 1, m_di.clrBorder);
+		if (!m_bkBrush.IsNull())
+			m_bkBrush.DeleteObject();
+		m_bkBrush.CreateSolidBrush(colors.background);
+		if (this->IsWindow())
+		{
+			// the empty area of the list (below and at the right of the items) is painted by the list view itself
+			::SendMessage(this->m_hWnd, LVM_SETBKCOLOR, 0, static_cast<LPARAM>(colors.background));
+			::SendMessage(this->m_hWnd, LVM_SETTEXTBKCOLOR, 0, static_cast<LPARAM>(colors.background));
+			::SendMessage(this->m_hWnd, LVM_SETTEXTCOLOR, 0, static_cast<LPARAM>(colors.text));
+			this->Invalidate();
+		}
+	}
+
+	// Called with the window of each in-place editor once it has been created (to give it a theme).
+	std::function<void(HWND)> OnInplaceCreated;
 
 	void SetExtendedGridStyle(DWORD dwExtStyle)
 	{
@@ -566,6 +611,8 @@ public:
 		rcValue.right--; // Let the borders
 		rcValue.bottom--; // ... display (right/bottom)
 		m_hwndInplace = prop->CreateInplaceControl(this->m_hWnd, rcValue);
+		if (m_hwndInplace && OnInplaceCreated)
+			OnInplaceCreated(m_hwndInplace);
 		if (m_hwndInplace)
 		{
 			// Activate the new editor window
@@ -693,6 +740,7 @@ public:
 		// FIX: Don't intercept default message handling for VK_RETURN, VK_ESCAPE:
 		//MESSAGE_HANDLER(WM_GETDLGCODE, OnGetDlgCode)
 		MESSAGE_HANDLER(WM_SETTINGCHANGE, OnSettingChange)
+		MESSAGE_RANGE_HANDLER(WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, OnCtlColor)
 		MESSAGE_HANDLER(WM_LBUTTONDOWN, OnLButtonDown)
 		MESSAGE_HANDLER(WM_LBUTTONDBLCLK, OnLButtonDown)
 		MESSAGE_HANDLER(WM_USER_PROP_NAVIGATE, OnNavigate);
@@ -935,17 +983,34 @@ public:
 		return this->DefWindowProc() | DLGC_WANTALLKEYS;
 	}
 
+	// The in-place editors (edit, list) take their colors from the grid when SetColors was called.
+	LRESULT OnCtlColor(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& bHandled)
+	{
+		if (!m_customColors || m_bkBrush.IsNull())
+		{
+			bHandled = FALSE;
+			return 0;
+		}
+		HDC dc = reinterpret_cast<HDC>(wParam);
+		::SetTextColor(dc, m_di.clrText);
+		::SetBkColor(dc, m_di.clrBack);
+		return reinterpret_cast<LRESULT>(m_bkBrush.m_hBrush);
+	}
+
 	LRESULT OnSettingChange(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lParam*/, BOOL& /*bHandled*/)
 	{
 		// Standard colors
-		m_di.clrText = ::GetSysColor(COLOR_WINDOWTEXT);
-		m_di.clrBack = ::GetSysColor(COLOR_WINDOW);
-		m_di.clrSelText = ::GetSysColor(COLOR_HIGHLIGHTTEXT);
-		m_di.clrSelBack = ::GetSysColor(COLOR_HIGHLIGHT);
-		m_di.clrDisabled = ::GetSysColor(COLOR_GRAYTEXT);
-		m_di.clrDisabledBack = ::GetSysColor(COLOR_BTNFACE);
-		// Border
-		m_di.clrBorder = ::GetSysColor(COLOR_BTNFACE);
+		if (!m_customColors)
+		{
+			m_di.clrText = ::GetSysColor(COLOR_WINDOWTEXT);
+			m_di.clrBack = ::GetSysColor(COLOR_WINDOW);
+			m_di.clrSelText = ::GetSysColor(COLOR_HIGHLIGHTTEXT);
+			m_di.clrSelBack = ::GetSysColor(COLOR_HIGHLIGHT);
+			m_di.clrDisabled = ::GetSysColor(COLOR_GRAYTEXT);
+			m_di.clrDisabledBack = ::GetSysColor(COLOR_BTNFACE);
+			// Border
+			m_di.clrBorder = ::GetSysColor(COLOR_BTNFACE);
+		}
 		if (!m_BorderPen.IsNull())
 			m_BorderPen.DeleteObject();
 		m_di.Border = m_BorderPen.CreatePen(PS_SOLID, 1, m_di.clrBorder);

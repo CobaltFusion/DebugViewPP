@@ -67,6 +67,69 @@ void FrameRectColor(HDC dc, const RECT& rc, COLORREF color)
     ::DeleteObject(brush);
 }
 
+constexpr UINT_PTR kTabSubclassId = 0x44545442; // 'DTTB'
+
+// SysTabControl32 has no dark theme: in the dark theme its tabs and its frame are painted here (the page of the tab paints its own area).
+void PaintTab(HWND tab, HDC dc)
+{
+    RECT client;
+    ::GetClientRect(tab, &client);
+    FillRectColor(dc, client, Colors::ChromeBackground());
+
+    RECT page = client;
+    TabCtrl_AdjustRect(tab, FALSE, &page);
+    ::InflateRect(&page, 2, 2);
+    FrameRectColor(dc, page, Colors::Separator());
+
+    HFONT font = reinterpret_cast<HFONT>(::SendMessageW(tab, WM_GETFONT, 0, 0));
+    HGDIOBJ oldFont = font != nullptr ? ::SelectObject(dc, font) : nullptr;
+    ::SetBkMode(dc, TRANSPARENT);
+    ::SetTextColor(dc, Colors::Text());
+    const int selected = TabCtrl_GetCurSel(tab);
+    const int count = TabCtrl_GetItemCount(tab);
+    for (int i = 0; i < count; ++i)
+    {
+        RECT rc;
+        if (!TabCtrl_GetItemRect(tab, i, &rc))
+            continue;
+        wchar_t text[128] = {};
+        TCITEMW item = {};
+        item.mask = TCIF_TEXT;
+        item.pszText = text;
+        item.cchTextMax = static_cast<int>(std::size(text)) - 1;
+        ::SendMessageW(tab, TCM_GETITEMW, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(&item));
+        FillRectColor(dc, rc, i == selected ? Colors::ButtonFace() : Colors::ChromeBackground());
+        FrameRectColor(dc, rc, Colors::Separator());
+        ::DrawTextW(dc, text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    if (oldFont != nullptr)
+        ::SelectObject(dc, oldFont);
+}
+
+LRESULT CALLBACK TabSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR)
+{
+    switch (msg)
+    {
+    case WM_ERASEBKGND:
+        if (IsDark())
+            return 1; // painted in WM_PAINT
+        break;
+    case WM_PAINT:
+        if (IsDark())
+        {
+            PAINTSTRUCT ps;
+            HDC dc = ::BeginPaint(hwnd, &ps);
+            PaintTab(hwnd, dc);
+            ::EndPaint(hwnd, &ps);
+            return 0;
+        }
+        break;
+    case WM_NCDESTROY: ::RemoveWindowSubclass(hwnd, TabSubclassProc, id); break;
+    default: break;
+    }
+    return ::DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
 } // namespace
 
 bool IsPushButton(HWND hwnd)
@@ -96,11 +159,30 @@ void ApplyTree(HWND dlg)
         case ControlKind::CheckOrRadio:
         case ControlKind::GroupBox: compat.ApplyToControl(child, NativeControlRole::Button, kind); break;
         case ControlKind::ListView: compat.ApplyToControl(child, NativeControlRole::ListView, kind); break;
-        // shortcut: combo box, tab and IP address stay as they are until the spike (plan, task 1) says how to theme them
-        case ControlKind::ComboBox:
         case ControlKind::Tab:
+            ::SetWindowSubclass(child, TabSubclassProc, kTabSubclassId, 0);
+            ::InvalidateRect(child, nullptr, TRUE);
+            break;
+        case ControlKind::ComboBox:
+            if (kind == ThemeKind::Dark)
+                ::SetWindowTheme(child, L"DarkMode_CFD", L"Combobox");
+            else
+                ::SetWindowTheme(child, nullptr, nullptr);
+            break;
         case ControlKind::IpAddress:
-        case ControlKind::Other: break;
+            // the four fields are edit controls inside the control
+            for (HWND field = ::GetWindow(child, GW_CHILD); field != nullptr; field = ::GetWindow(field, GW_HWNDNEXT))
+                compat.ApplyToControl(field, NativeControlRole::Edit, kind);
+            break;
+        case ControlKind::Other:
+        {
+            // list boxes: dark scroll bars (the colors of the items come from WM_CTLCOLORLISTBOX)
+            wchar_t className[16] = {};
+            ::GetClassNameW(child, className, static_cast<int>(std::size(className)));
+            if (_wcsicmp(className, L"ListBox") == 0)
+                ::SetWindowTheme(child, kind == ThemeKind::Dark ? L"DarkMode_Explorer" : nullptr, nullptr);
+            break;
+        }
         }
     }
 }

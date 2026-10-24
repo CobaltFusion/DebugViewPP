@@ -19,6 +19,7 @@ namespace fusion {
 namespace debugviewpp {
 
 BEGIN_MSG_MAP2(CSourcesDlg)
+    CHAIN_MSG_MAP(CDarkDialogImpl<CSourcesDlg>)
     MSG_WM_INITDIALOG(OnInitDialog)
     NOTIFY_CODE_HANDLER_EX(PIN_CLICK, OnClickItem)
     COMMAND_ID_HANDLER_EX(IDCANCEL, OnCancel)
@@ -66,10 +67,13 @@ void CSourcesDlg::UpdateGrid()
 BOOL CSourcesDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
 {
     m_grid.SubclassWindow(GetDlgItem(IDC_SOURCES_GRID));
-    m_grid.InsertColumn(0, L"", LVCFMT_LEFT, 32, 0);
-    m_grid.InsertColumn(1, L"Source description", LVCFMT_LEFT, 280, 0);
-    m_grid.InsertColumn(2, L"Type", LVCFMT_LEFT, 100, 0);
-    m_grid.InsertColumn(3, L"", LVCFMT_LEFT, 16, 0);
+    ApplyGridTheme(m_grid);
+    const UINT dpi = Win32::GetDpiForWindow(m_hWnd); // the widths are in pixels of 96 DPI
+    const auto px = [dpi](int width) { return MulDiv(width, static_cast<int>(dpi), 96); };
+    m_grid.InsertColumn(0, L"", LVCFMT_LEFT, px(32), 0);
+    m_grid.InsertColumn(1, L"Source description", LVCFMT_LEFT, px(280), 0);
+    m_grid.InsertColumn(2, L"Type", LVCFMT_LEFT, px(100), 0);
+    m_grid.InsertColumn(3, L"", LVCFMT_LEFT, px(16), 0);
     m_grid.SetExtendedGridStyle(PGS_EX_SINGLECLICKEDIT);
 
     UpdateGrid();

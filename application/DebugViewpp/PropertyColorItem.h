@@ -10,15 +10,18 @@
 #include "PropertyItemImpl.h"
 #include "DebugViewppLib/Colors.h"
 #include "Win32/Win32Lib.h"
+#include "DarkDialog.h"
 
 namespace fusion {
 namespace debugviewpp {
 
-class ColorDialog : public CColorDialogImpl<ColorDialog>
+class ColorDialog : public CDarkDialogImpl<ColorDialog, CColorDialogImpl<ColorDialog>>
 {
+    using DarkBase = CDarkDialogImpl<ColorDialog, CColorDialogImpl<ColorDialog>>;
+
 public:
     ColorDialog(const wchar_t* title, COLORREF clrInit = 0, DWORD dwFlags = 0, HWND hWndParent = nullptr) :
-        CColorDialogImpl<ColorDialog>(clrInit == Colors::Auto ? RGB(255, 255, 255) : clrInit, dwFlags, hWndParent),
+        DarkBase(clrInit == Colors::Auto ? RGB(255, 255, 255) : clrInit, dwFlags, hWndParent),
         m_title(title),
         m_auto(clrInit == Colors::Auto),
         m_showAuto(false)
@@ -26,6 +29,7 @@ public:
     }
 
     BEGIN_MSG_MAP_EX(ColorDialog)
+        CHAIN_MSG_MAP(DarkBase)
         MSG_WM_INITDIALOG(OnInitDialog)
         MSG_WM_DESTROY(OnDestroy)
         CHAIN_MSG_MAP(CColorDialogImpl<ColorDialog>)
@@ -40,6 +44,7 @@ public:
             m_btnAuto.Create(*this, &rect, L"Auto", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX | BS_TEXT | BS_LEFT, 0);
             m_btnAuto.SetFont(GetFont(), FALSE);
             m_btnAuto.SetCheck(m_auto ? BST_CHECKED : BST_UNCHECKED);
+            DarkDialogCore::ApplyTree(m_hWnd); // the button did not exist yet when the dialog was themed
         }
         return TRUE;
     }

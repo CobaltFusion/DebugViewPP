@@ -13,13 +13,14 @@
 
 #include "CobaltFusion/AtlWinExt.h"
 #include "atleverything.h"
+#include "DarkDialog.h"
 
 #include <vector>
 
 namespace fusion {
 namespace debugviewpp {
 
-class CFilterDlg : public CDialogImpl<CFilterDlg>,
+class CFilterDlg : public CDarkDialogImpl<CFilterDlg>,
                    public CDialogResize<CFilterDlg>,
                    public ExceptionHandler<CFilterDlg, std::exception>
 {

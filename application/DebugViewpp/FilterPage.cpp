@@ -68,6 +68,7 @@ CFilterPageImpl::CFilterPageImpl(const FilterType::type* filterTypes, size_t fil
 }
 
 BEGIN_MSG_MAP2(CFilterPageImpl)
+    CHAIN_MSG_MAP(CDarkDialogImpl<CFilterPageImpl>)
     MSG_WM_INITDIALOG(OnInitDialog)
     MSG_WM_DESTROY(OnDestroy)
     MSG_WM_MOUSEMOVE(OnMouseMove)
@@ -162,20 +163,25 @@ void CFilterPageImpl::AddFilter(const Filter& filter)
 BOOL CFilterPageImpl::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
 {
     m_grid.SubclassWindow(GetDlgItem(IDC_FILTER_GRID));
-    m_grid.InsertColumn(SubItem::Enable, L"", LVCFMT_LEFT, 24, 0, -1, 0);
-    m_grid.InsertColumn(SubItem::Text, L"Filter", LVCFMT_LEFT, 174, 0, -1, 1);
-    m_grid.InsertColumn(SubItem::Match, L"Match", LVCFMT_LEFT, 76, 0, -1, 2);
-    m_grid.InsertColumn(SubItem::Type, L"Type", LVCFMT_LEFT, 55, 0, -1, 3);
-    m_grid.InsertColumn(SubItem::Background, L"Bg", LVCFMT_LEFT, 24, 0, -1, 4);
-    m_grid.InsertColumn(SubItem::Foreground, L"Fg", LVCFMT_LEFT, 24, 0, -1, 5);
-    m_grid.InsertColumn(SubItem::Remove, L"", LVCFMT_LEFT, 16, 0, -1, 6);
+    ApplyGridTheme(m_grid);
+    // the widths are in pixels of 96 DPI
+    const UINT dpi = Win32::GetDpiForWindow(m_hWnd);
+    const auto px = [dpi](int width) { return MulDiv(width, static_cast<int>(dpi), 96); };
+    m_grid.InsertColumn(SubItem::Enable, L"", LVCFMT_LEFT, px(24), 0, -1, 0);
+    m_grid.InsertColumn(SubItem::Text, L"Filter", LVCFMT_LEFT, px(174), 0, -1, 1);
+    m_grid.InsertColumn(SubItem::Match, L"Match", LVCFMT_LEFT, px(76), 0, -1, 2);
+    m_grid.InsertColumn(SubItem::Type, L"Type", LVCFMT_LEFT, px(55), 0, -1, 3);
+    m_grid.InsertColumn(SubItem::Background, L"Bg", LVCFMT_LEFT, px(24), 0, -1, 4);
+    m_grid.InsertColumn(SubItem::Foreground, L"Fg", LVCFMT_LEFT, px(24), 0, -1, 5);
+    m_grid.InsertColumn(SubItem::Remove, L"", LVCFMT_LEFT, px(16), 0, -1, 6);
     m_grid.SetExtendedGridStyle(PGS_EX_SINGLECLICKEDIT | PGS_EX_ADDITEMATEND);
 
     UpdateGrid();
-    RECT rect;
-    m_grid.GetWindowRect(&rect);
-    m_preResizeWidth = rect.right - rect.left;
+    CRect pageRect;
+    GetClientRect(&pageRect);
+    m_preResizeWidth = pageRect.Width();
     DlgResize_Init(false);
+    FitTextColumn(0);
 
     // focus last item, 1) so mouse-wheel scrolling works 2) because if there are many filters, mostly likely the user wants to edit a recently added filter
     auto lastItem = m_grid.GetItemCount() - 1;
@@ -307,9 +313,22 @@ void CFilterPageImpl::OnLButtonUp(UINT /*nFlags*/, CPoint point)
     }
 }
 
+// The filter column takes what the others leave: this runs before the grid is resized (CDialogResize handles WM_SIZE after), so the
+// width of the grid is the current one plus the change of the width of the page.
+void CFilterPageImpl::FitTextColumn(int widthChange)
+{
+    CRect client;
+    m_grid.GetClientRect(&client);
+    int others = 0;
+    for (int column : {SubItem::Enable, SubItem::Match, SubItem::Type, SubItem::Background, SubItem::Foreground, SubItem::Remove})
+        others += m_grid.GetColumnWidth(column);
+    const int minimum = MulDiv(100, static_cast<int>(Win32::GetDpiForWindow(m_hWnd)), 96);
+    m_grid.SetColumnWidth(SubItem::Text, (std::max)(minimum, client.Width() + widthChange - others));
+}
+
 void CFilterPageImpl::OnSize(UINT /*type*/, CSize size)
 {
-    m_grid.SetColumnWidth(SubItem::Text, m_grid.GetColumnWidth(SubItem::Text) + size.cx - m_preResizeWidth);
+    FitTextColumn(size.cx - m_preResizeWidth);
     m_preResizeWidth = size.cx;
     SetMsgHandled(win32::False);
 }

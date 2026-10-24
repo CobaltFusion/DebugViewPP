@@ -19,7 +19,6 @@ add_executable(Debugviewpp
     CLogViewTabItem2.cpp
     DebugView++.cpp
     DropTargetSupport.cpp
-    FileOptionDlg.cpp
     FilterBar.cpp
     FilterDlg.cpp
     FilterPage.cpp
@@ -37,6 +36,8 @@ add_executable(Debugviewpp
     DarkModeCompatibility.cpp
     DarkDialogClassify.cpp
     DarkDialogCore.cpp
+    DarkMessageBox.cpp
+    FileDialogFilter.cpp
     ThemeManager.cpp
     DebugView++.rc
     DebugView++.manifest

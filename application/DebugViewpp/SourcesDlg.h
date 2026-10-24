@@ -12,11 +12,13 @@
 #include "PropertyColorItem.h"
 #include "resource.h"
 #include "Filter.h"
+#include "DarkDialog.h"
+#include "GridTheme.h"
 
 namespace fusion {
 namespace debugviewpp {
 
-class CSourcesDlg : public CDialogImpl<CSourcesDlg>,
+class CSourcesDlg : public CDarkDialogImpl<CSourcesDlg>,
                     public CDialogResize<CSourcesDlg>,
                     public ExceptionHandler<CSourcesDlg, std::exception>
 {
@@ -39,6 +41,12 @@ public:
 
 private:
     DECLARE_MSG_MAP()
+
+    void OnThemeApplied() override
+    {
+        if (m_grid.IsWindow())
+            ApplyGridTheme(m_grid);
+    }
 
     void OnException();
     void OnException(const std::exception& ex);

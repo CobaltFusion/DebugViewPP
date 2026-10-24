@@ -14,13 +14,15 @@
 
 #include "atleverything.h"
 #include "CommCtrl.h"
+#include "DarkDialog.h"
+#include "GridTheme.h"
 
 #include <vector>
 
 namespace fusion {
 namespace debugviewpp {
 
-class CFilterPageImpl : public CDialogImpl<CFilterPageImpl>,
+class CFilterPageImpl : public CDarkDialogImpl<CFilterPageImpl>,
                         public CDialogResize<CFilterPageImpl>,
                         public ExceptionHandler<CFilterPageImpl, std::exception>
 {
@@ -51,8 +53,15 @@ public:
     void OnMouseMove(UINT nFlags, CPoint point) const;
     void OnLButtonUp(UINT nFlags, CPoint point);
     void OnSize(UINT type, CSize size);
+    void FitTextColumn(int widthChange);
 
 private:
+    void OnThemeApplied() override
+    {
+        if (m_grid.IsWindow())
+            ApplyGridTheme(m_grid);
+    }
+
     bool SupportsAutoColor(FilterType::type filterType) const;
     void UpdateGridColors(int item) const;
     void InsertFilter(int item, const Filter& filter);

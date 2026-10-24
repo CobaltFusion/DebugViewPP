@@ -17,6 +17,13 @@ template <class T, class TBase = CDialogImpl<T>>
 class CDarkDialogImpl : public TBase
 {
 public:
+    // the arguments go to the base class (the common dialogs of WTL, TBase = CFontDialogImpl<T>... take some)
+    template <class... Args>
+    explicit CDarkDialogImpl(Args&&... args) :
+        TBase(std::forward<Args>(args)...)
+    {
+    }
+
     BEGIN_MSG_MAP(CDarkDialogImpl)
         MESSAGE_HANDLER(WM_INITDIALOG, OnDarkInitDialog)
         MESSAGE_HANDLER(WM_ERASEBKGND, OnDarkEraseBkgnd)

@@ -8,6 +8,7 @@
 #include "CobaltFusion/fusionassert.h"
 #include "Win32/Utilities.h"
 #include "RunDlg.h"
+#include "FileDialogs.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -47,20 +48,21 @@ BOOL CRunDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
 
 void CRunDlg::OnBrowse(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    CFileDialog dlg(1, L".exe", L"", OFN_FILEMUSTEXIST | OFN_HIDEREADONLY,
+    FileDialogOptions options;
+    options.title = L"Select Executable File";
+    options.defaultExtension = L".exe";
+    options.filter =
         L"EXE Files (*.exe)\0*.exe\0"
         L"All Files\0*.*\0"
-        L"\0",
-        nullptr);
-    dlg.m_ofn.nFilterIndex = 0;
-    dlg.m_ofn.lpstrTitle = L"Select Executable File";
+        L"\0";
 
-    if (dlg.DoModal() != IDOK)
+    const std::wstring fileName = OpenFileName(*this, options);
+    if (fileName.empty())
     {
         return;
     }
 
-    SetDlgItemText(IDC_RUN, dlg.m_szFileName);
+    SetDlgItemText(IDC_RUN, fileName.c_str());
 }
 
 void CRunDlg::OnCancel(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*/)
