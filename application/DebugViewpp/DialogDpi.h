@@ -1,6 +1,9 @@
 // Rescaling of a modeless child dialog (the find dialog and the filter bar in the rebar) when the DPI of the window changes.
-// A child dialog is not rescaled by Windows: its font and the pixel positions of its controls (also the ones that CDialogResize
-// keeps as the layout of reference) are those of the DPI it was created at.
+// The pixel positions that CDialogResize keeps as the layout of reference are those of the DPI the dialog was created at. Windows
+// itself rescales a child dialog on a DPI change (font, size, controls) on the versions that do it (measured on Windows 11: the
+// font and the controls were already scaled when this runs, scaling them again gave double sized controls): this is detected with
+// the font of the dialog, and then only the reference layout is updated.
+// Template fonts are 8 points.
 
 #pragma once
 
@@ -13,30 +16,38 @@ namespace debugviewpp {
 template <class TDialog>
 void RescaleDialogForDpi(TDialog& dlg, CFont& font, UINT oldDpi, UINT newDpi)
 {
-    // the dialog itself keeps the font of its template (WM_SETFONT does not change what WM_GETFONT gives), so the current font is the one we set
-    LOGFONT lf = {};
-    if (HFONT current = font.IsNull() ? dlg.GetFont() : font.m_hFont)
-        ::GetObject(current, sizeof(lf), &lf);
-    lf.lfHeight = Win32::ScaleBetweenDpi(lf.lfHeight, oldDpi, newDpi);
-    CFont scaled;
-    scaled.CreateFontIndirect(&lf);
-    if (!scaled.IsNull())
-    {
-        for (HWND child = ::GetWindow(dlg, GW_CHILD); child != nullptr; child = ::GetWindow(child, GW_HWNDNEXT))
-            ::SendMessage(child, WM_SETFONT, reinterpret_cast<WPARAM>(scaled.m_hFont), FALSE);
-        if (!font.IsNull())
-            font.DeleteObject();
-        font.Attach(scaled.Detach());
-    }
+    LOGFONT dialogFont = {};
+    if (HFONT current = dlg.GetFont())
+        ::GetObject(current, sizeof(dialogFont), &dialogFont);
+    const bool scaledBySystem = dialogFont.lfHeight != 0 && -dialogFont.lfHeight >= MulDiv(8, static_cast<int>(newDpi), 72) - 1;
 
-    // the controls: CDialogResize does not touch the top and the height of a control, and only the right edge or the position of the others
-    for (HWND child = ::GetWindow(dlg, GW_CHILD); child != nullptr; child = ::GetWindow(child, GW_HWNDNEXT))
+    if (!scaledBySystem)
     {
-        CRect rect;
-        ::GetWindowRect(child, &rect);
-        ::MapWindowPoints(nullptr, dlg, reinterpret_cast<LPPOINT>(&rect), 2);
-        rect = Win32::ScaleRectBetweenDpi(rect, oldDpi, newDpi);
-        ::SetWindowPos(child, nullptr, rect.left, rect.top, rect.Width(), rect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
+        // the dialog itself keeps the font of its template (WM_SETFONT does not change what WM_GETFONT gives), so the current font is the one we set
+        LOGFONT lf = dialogFont;
+        if (!font.IsNull())
+            ::GetObject(font.m_hFont, sizeof(lf), &lf);
+        lf.lfHeight = Win32::ScaleBetweenDpi(lf.lfHeight, oldDpi, newDpi);
+        CFont scaled;
+        scaled.CreateFontIndirect(&lf);
+        if (!scaled.IsNull())
+        {
+            for (HWND child = ::GetWindow(dlg, GW_CHILD); child != nullptr; child = ::GetWindow(child, GW_HWNDNEXT))
+                ::SendMessage(child, WM_SETFONT, reinterpret_cast<WPARAM>(scaled.m_hFont), FALSE);
+            if (!font.IsNull())
+                font.DeleteObject();
+            font.Attach(scaled.Detach());
+        }
+
+        // the controls: CDialogResize does not touch the top and the height of a control, and only the right edge or the position of the others
+        for (HWND child = ::GetWindow(dlg, GW_CHILD); child != nullptr; child = ::GetWindow(child, GW_HWNDNEXT))
+        {
+            CRect rect;
+            ::GetWindowRect(child, &rect);
+            ::MapWindowPoints(nullptr, dlg, reinterpret_cast<LPPOINT>(&rect), 2);
+            rect = Win32::ScaleRectBetweenDpi(rect, oldDpi, newDpi);
+            ::SetWindowPos(child, nullptr, rect.left, rect.top, rect.Width(), rect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
+        }
     }
 
     // the layout of reference of CDialogResize, in pixels at the old DPI
@@ -51,11 +62,14 @@ void RescaleDialogForDpi(TDialog& dlg, CFont& font, UINT oldDpi, UINT newDpi)
     }
 
     // the new size of the dialog; the rebar band gives it its final width, the controls follow
-    CRect rect;
-    dlg.GetWindowRect(&rect);
-    const int cx = Win32::ScaleBetweenDpi(rect.Width(), oldDpi, newDpi);
-    const int cy = Win32::ScaleBetweenDpi(rect.Height(), oldDpi, newDpi);
-    dlg.SetWindowPos(nullptr, 0, 0, cx, cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (!scaledBySystem)
+    {
+        CRect rect;
+        dlg.GetWindowRect(&rect);
+        const int cx = Win32::ScaleBetweenDpi(rect.Width(), oldDpi, newDpi);
+        const int cy = Win32::ScaleBetweenDpi(rect.Height(), oldDpi, newDpi);
+        dlg.SetWindowPos(nullptr, 0, 0, cx, cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
     CRect client;
     dlg.GetClientRect(&client);
     dlg.DlgResize_UpdateLayout(client.Width(), client.Height());

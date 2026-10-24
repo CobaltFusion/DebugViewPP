@@ -40,7 +40,9 @@
 #include "FilterDlg.h"
 #include "SourcesDlg.h"
 #include "AboutDlg.h"
-#include "FileOptionDlg.h"
+#include "FileDialogs.h"
+#include "FontPickerDlg.h"
+#include "DarkMessageBox.h"
 #include "LogView.h"
 #include "MainFrame.h"
 #include "WhatsNewDlg.h"
@@ -367,10 +369,10 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     UIAddToolBar(hWndToolBar);
 
     m_findDlg.Create(rebar);
-    AddSimpleReBarBand(m_findDlg, L"Find: ", 0, 320);  // 145 DLUs → ~320 px at 96 DPI
+    AddSimpleReBarBand(m_findDlg, L"Find: ", 0, MulDiv(414, static_cast<int>(m_dpi), 96));  // the dialog is as wide as the band, its edit gets the rest: ~270 px at 96 DPI (1.5 x the previous 179)
 
     m_filterBar.Create(rebar);
-    AddSimpleReBarBand(m_filterBar, L"Filter: ", 0, 820);  // 395 DLUs → ~820 px at 96 DPI
+    AddSimpleReBarBand(m_filterBar, L"Filter: ", 0, MulDiv(712, static_cast<int>(m_dpi), 96));  // the dialog is as wide as the band, its edit gets the rest: ~405 px at 96 DPI (1.5 x the new find edit)
     SizeSimpleReBarBands();
 
     rebar.LockBands(true);
@@ -441,6 +443,11 @@ LRESULT CMainFrame::OnCreate(const CREATESTRUCT* /*pCreate*/)
     pLoop->AddIdleHandler(this);
 
     m_logSources.SubscribeToUpdate([this] { return OnUpdate(); });
+
+    // The fonts and the heights of the menu bar, the rebar, the status bar and the tabs come from the system settings, which are the
+    // ones of the system DPI: on a monitor with another scaling they are the ones of the window that have to be used.
+    if (m_dpi != Win32::GetDpiForWindow(nullptr))
+        ApplyDpiToChrome(m_dpi, false);
 
     // Resume can throw if a second debugview is running
     // so do not rely on any commands executed afterwards
@@ -915,6 +922,11 @@ int CMainFrame::LogFontSizeToPointSize(int logFontSize)
 // window itself to the size that the system suggests.
 void CMainFrame::OnDpiChanged(UINT dpiX, UINT /*dpiY*/, PRECT pRect)
 {
+    // Sent from OnCreate while the placement of the window is restored (the window moves to a monitor with another scaling): the
+    // controls do not exist yet and m_dpi is read from the window once they are created. Handling it would also scale the
+    // restored size by the suggested rectangle.
+    if (m_hWndToolBar == nullptr)
+        return;
     const UINT oldDpi = m_dpi;
     m_dpi = dpiX;
     if (oldDpi == m_dpi)
@@ -966,6 +978,23 @@ void CMainFrame::LoadWindowPlacement()
         {
             placement.ptMaxPosition.x = x;
             placement.ptMaxPosition.y = y;
+        }
+
+        // A saved rectangle can straddle two monitors, or be larger than its monitor (a window saved by a version that doubled its size
+        // on a monitor with a high scaling): its DPI is then the one of the monitor that has most of it, while the menus open at the
+        // DPI of the monitor where they appear. Keep it inside the work area of the monitor that has most of it.
+        {
+            RECT& rc = placement.rcNormalPosition;
+            MONITORINFO monitor = {sizeof(monitor)};
+            if (::GetMonitorInfoW(::MonitorFromRect(&rc, MONITOR_DEFAULTTONEAREST), &monitor))
+            {
+                const RECT& work = monitor.rcWork;
+                const LONG width = (std::min)(rc.right - rc.left, work.right - work.left);
+                const LONG height = (std::min)(rc.bottom - rc.top, work.bottom - work.top);
+                const LONG left = (std::max)(work.left, (std::min)(rc.left, work.right - width));
+                const LONG top = (std::max)(work.top, (std::min)(rc.top, work.bottom - height));
+                rc = {left, top, left + width, top + height};
+            }
         }
 
         // This is tricky: we should _not_ use the show command corresponding
@@ -1310,7 +1339,7 @@ void CMainFrame::ScaleRebarBands(UINT oldDpi, UINT newDpi)
 // The size of everything that is not drawn by the system follows the DPI of the window: the fonts of the rebar and the status bar,
 // the controls of the dialogs in the rebar. The fonts are the ones of the DPI of the window, not of the system (see
 // Win32::GetNonClientMetricsForDpi).
-void CMainFrame::ApplyDpiToChrome(UINT oldDpi)
+void CMainFrame::ApplyDpiToChrome(UINT oldDpi, bool rescaleBands)
 {
     NONCLIENTMETRICSW metrics = {};
     if (Win32::GetNonClientMetricsForDpi(m_dpi, metrics))
@@ -1326,9 +1355,12 @@ void CMainFrame::ApplyDpiToChrome(UINT oldDpi)
             m_uiFont.Attach(font.Detach());
         }
     }
-    ScaleRebarBands(oldDpi, m_dpi); // first: the rebar resizes the children to the heights of its bands when a band changes
-    m_findDlg.OnDpiChanged(oldDpi, m_dpi);
-    m_filterBar.OnDpiChanged(oldDpi, m_dpi);
+    if (rescaleBands) // not at the creation: the bands, the dialogs are created at the DPI of the window
+    {
+        ScaleRebarBands(oldDpi, m_dpi); // first: the rebar resizes the children to the heights of its bands when a band changes
+        m_findDlg.OnDpiChanged(oldDpi, m_dpi);
+        m_filterBar.OnDpiChanged(oldDpi, m_dpi);
+    }
     m_cmdBar.SetDpi(m_dpi);
     FitToolbarBand(); // the buttons first, then the height of every band
     GetTabCtrl().SetDpi(m_dpi);
@@ -1568,7 +1600,7 @@ void CMainFrame::OnIconSetRange(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*
     }
     else
     {
-        MessageBox(L"This icon set could not be loaded.", L"DebugView++", MB_ICONWARNING | MB_OK);
+        DarkMessageBox::Show(*this, L"This icon set could not be loaded.", L"DebugView++", MB_ICONWARNING | MB_OK);
     }
 }
 
@@ -1589,13 +1621,14 @@ void CMainFrame::OnIconSetAddArchive(UINT /*uNotifyCode*/, int /*nID*/, CWindow 
         return;
     try
     {
-        CFileDialog dlg(TRUE, nullptr, nullptr, OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY,
-                        L"Icon set archives (*.zip;*.7z)\0*.zip;*.7z\0All files (*.*)\0*.*\0\0", m_hWnd);
-        if (dlg.DoModal(m_hWnd) != IDOK)
+        FileDialogOptions options;
+        options.filter = L"Icon set archives (*.zip;*.7z)\0*.zip;*.7z\0All files (*.*)\0*.*\0\0";
+        const std::wstring archiveFile = OpenFileName(m_hWnd, options);
+        if (archiveFile.empty())
             return;
 
         const auto roots = GetIconSetRoots();
-        std::filesystem::path archive(dlg.m_szFileName);
+        std::filesystem::path archive(archiveFile);
         std::wstring name = archive.stem().wstring();
         while (ToolbarIconSet::ValidateNewSetName(name, roots) != ToolbarIconSet::NameCheck::Ok)
         {
@@ -1637,7 +1670,7 @@ void CMainFrame::OnIconSetAddArchive(UINT /*uNotifyCode*/, int /*nID*/, CWindow 
     {
         m_importing = false;
         m_importJob.reset();
-        MessageBox(L"The import could not be started.", L"DebugView++", MB_ICONWARNING | MB_OK);
+        DarkMessageBox::Show(*this, L"The import could not be started.", L"DebugView++", MB_ICONWARNING | MB_OK);
     }
 }
 
@@ -1652,7 +1685,7 @@ LRESULT CMainFrame::OnIconSetImported(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM l
     const auto& result = outcome->result;
     if (!result.ok)
     {
-        MessageBox((L"The icon set could not be imported: " + result.error).c_str(), L"DebugView++", MB_ICONWARNING | MB_OK);
+        DarkMessageBox::Show(*this, (L"The icon set could not be imported: " + result.error).c_str(), L"DebugView++", MB_ICONWARNING | MB_OK);
         return 0;
     }
 
@@ -1674,7 +1707,7 @@ LRESULT CMainFrame::OnIconSetImported(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM l
         message += L"\n\n" + std::to_wstring(result.imported - result.importedOptional) + L" of " + std::to_wstring(result.imported - result.importedOptional + result.missing.size()) +
                    L" icons imported; the others use the built-in icons.";
     }
-    MessageBox(message.c_str(), L"DebugView++", MB_ICONINFORMATION | MB_OK);
+    DarkMessageBox::Show(*this, message.c_str(), L"DebugView++", MB_ICONINFORMATION | MB_OK);
     return 0;
 }
 
@@ -1888,7 +1921,7 @@ void CMainFrame::LoadConfiguration(const std::wstring& fileName)
     }
     catch (const std::exception& ex)
     {
-        MessageBox(WStr(std::string(ex.what())), L"Load View Configuration", MB_ICONERROR | MB_OK);
+        DarkMessageBox::Show(*this, WStr(std::string(ex.what())), L"Load View Configuration", MB_ICONERROR | MB_OK);
         return;
     }
 
@@ -1974,22 +2007,24 @@ void CMainFrame::SaveConfiguration(const std::wstring& fileName)
     }
     catch (const std::exception& ex)
     {
-        MessageBox(WStr(std::string(ex.what())), L"Save View Configuration", MB_ICONERROR | MB_OK);
+        DarkMessageBox::Show(*this, WStr(std::string(ex.what())), L"Save View Configuration", MB_ICONERROR | MB_OK);
     }
 }
 
 void CMainFrame::OnFileOpen(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    CFileOptionDlg dlg(1, L"Keep file open", L".dblog", m_logFileName.c_str(), OFN_FILEMUSTEXIST,
+    FileDialogOptions options;
+    options.title = L"Load Log File";
+    options.defaultExtension = L".dblog";
+    options.initialPath = m_logFileName;
+    options.filter =
         L"DebugView++ Log Files (*.dblog)\0*.dblog\0"
         L"DebugView Log Files (*.log)\0*.log\0"
-        L"All Files (*.*)\0*.*\0\0",
-        nullptr);
-    dlg.m_ofn.nFilterIndex = 0;
-    dlg.m_ofn.lpstrTitle = L"Load Log File";
-    if (dlg.DoModal() == IDOK)
+        L"All Files (*.*)\0*.*\0\0";
+    const auto result = ShowFileDialog(false, m_hWnd, options, L"Keep file open");
+    if (!result.path.empty())
     {
-        Load(std::wstring(dlg.m_szFileName), dlg.Option());
+        Load(result.path, result.keepOpen);
     }
 }
 
@@ -2085,65 +2120,77 @@ void CMainFrame::OnFileExit(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*
 
 void CMainFrame::OnFileSaveLog(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    CFileDialog dlg(0, L".dblog", m_logFileName.c_str(), OFN_OVERWRITEPROMPT,
+    FileDialogOptions options;
+    options.title = L"Save all messages in memory buffer";
+    options.defaultExtension = L".dblog";
+    options.initialPath = m_logFileName;
+    options.filter =
         L"DebugView++ Log Files (*.dblog)\0*.dblog\0"
-        L"All Files (*.*)\0*.*\0\0",
-        nullptr);
-    dlg.m_ofn.nFilterIndex = 0;
-    dlg.m_ofn.lpstrTitle = L"Save all messages in memory buffer";
-    if (dlg.DoModal() == IDOK)
+        L"All Files (*.*)\0*.*\0\0";
+    const std::wstring fileName = SaveFileName(m_hWnd, options);
+    if (!fileName.empty())
     {
-        SaveLogFile(dlg.m_szFileName);
+        SaveLogFile(fileName);
     }
 }
 
 void CMainFrame::OnFileSaveView(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    CFileDialog dlg(0, L".dblog", m_txtFileName.c_str(), OFN_OVERWRITEPROMPT,
+    FileDialogOptions options;
+    options.title = L"Save the messages in the current view";
+    options.defaultExtension = L".dblog";
+    options.initialPath = m_txtFileName;
+    options.filter =
         L"DebugView++ Log Files (*.dblog)\0*.dblog\0"
-        L"All Files (*.*)\0*.*\0\0");
-    dlg.m_ofn.nFilterIndex = 0;
-    dlg.m_ofn.lpstrTitle = L"Save the messages in the current view";
-    if (dlg.DoModal() == IDOK)
+        L"All Files (*.*)\0*.*\0\0";
+    const std::wstring fileName = SaveFileName(m_hWnd, options);
+    if (!fileName.empty())
     {
-        SaveViewFile(dlg.m_szFileName);
+        SaveViewFile(fileName);
     }
 }
 
 void CMainFrame::OnFileSaveViewSelection(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    CFileDialog dlg(0, L".dblog", m_txtFileName.c_str(), OFN_OVERWRITEPROMPT,
+    FileDialogOptions options;
+    options.title = L"Save the messages selected in the current view";
+    options.defaultExtension = L".dblog";
+    options.initialPath = m_txtFileName;
+    options.filter =
         L"DebugView++ Log Files (*.dblog)\0*.dblog\0"
-        L"All Files (*.*)\0*.*\0\0");
-    dlg.m_ofn.nFilterIndex = 0;
-    dlg.m_ofn.lpstrTitle = L"Save the messages selected in the current view";
-    if (dlg.DoModal() == IDOK)
+        L"All Files (*.*)\0*.*\0\0";
+    const std::wstring fileName = SaveFileName(m_hWnd, options);
+    if (!fileName.empty())
     {
-        SaveViewSelection(dlg.m_szFileName);
+        SaveViewSelection(fileName);
     }
 }
 
 void CMainFrame::OnFileLoadConfiguration(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    CFileDialog dlg(1, L".dbconf", m_configFileName.c_str(), OFN_FILEMUSTEXIST | OFN_HIDEREADONLY,
-        L"DebugView++ Configuration Files (*.dbconf)\0*.dbconf\0\0");
-    dlg.m_ofn.nFilterIndex = 0;
-    dlg.m_ofn.lpstrTitle = L"Load View Configuration";
-    if (dlg.DoModal() == IDOK)
+    FileDialogOptions options;
+    options.title = L"Load View Configuration";
+    options.defaultExtension = L".dbconf";
+    options.initialPath = m_configFileName;
+    options.filter = L"DebugView++ Configuration Files (*.dbconf)\0*.dbconf\0\0";
+    const std::wstring fileName = OpenFileName(m_hWnd, options);
+    if (!fileName.empty())
     {
-        LoadConfiguration(dlg.m_szFileName);
+        LoadConfiguration(fileName);
     }
 }
 
 void CMainFrame::OnFileSaveConfiguration(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    CFileDialog dlg(
-        0, L".dbconf", m_configFileName.c_str(), OFN_OVERWRITEPROMPT, L"DebugView++ Configuration Files (*.dbconf)\0*.dbconf\0\0");
-    dlg.m_ofn.nFilterIndex = 0;
-    dlg.m_ofn.lpstrTitle = L"Save View Configuration";
-    if (dlg.DoModal() == IDOK)
+    FileDialogOptions options;
+    options.title = L"Save View Configuration";
+    options.defaultExtension = L".dbconf";
+    options.initialPath = m_configFileName;
+    options.filter = L"DebugView++ Configuration Files (*.dbconf)\0*.dbconf\0\0";
+    const std::wstring fileName = SaveFileName(m_hWnd, options);
+    if (!fileName.empty())
     {
-        SaveConfiguration(dlg.m_szFileName);
+        SaveConfiguration(fileName);
     }
 }
 
@@ -2537,7 +2584,7 @@ void CMainFrame::Resume()
         }
         catch (std::exception&)
         {
-            MessageBox(L"Unable to capture Win32 Messages.\n"
+            DarkMessageBox::Show(*this, L"Unable to capture Win32 Messages.\n"
                        L"\n"
                        L"Another DebugView++ (or similar application) might be running.\n",
                 m_applicationName.c_str(), MB_ICONERROR | MB_OK);
@@ -2554,7 +2601,7 @@ void CMainFrame::Resume()
         }
         catch (std::exception&)
         {
-            MessageBox(L"Unable to capture Global Win32 Messages.\n"
+            DarkMessageBox::Show(*this, L"Unable to capture Global Win32 Messages.\n"
                        L"\n"
                        L"Make sure you have appropriate permissions.\n"
                        L"\n"
@@ -2580,7 +2627,7 @@ void CMainFrame::Resume()
                                              "You may need to start this application by right-clicking it and selecting\n"
                                              "'Run As Administator' even if you have administrator rights.",
                 e.what());
-            MessageBox(WStr(message), m_applicationName.c_str(), MB_ICONERROR | MB_OK);
+            DarkMessageBox::Show(*this, WStr(message), m_applicationName.c_str(), MB_ICONERROR | MB_OK);
             m_tryKernel = false;
         }
     }
@@ -2960,10 +3007,10 @@ void CMainFrame::OnViewFind(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*
 
 void CMainFrame::OnViewFont(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
-    CFontDialog dlg(&m_logfont, CF_SCREENFONTS);
+    CFontPickerDlg dlg(m_logfont, m_dpi);
     if (dlg.DoModal(*this) == IDOK)
     {
-        m_logfont = dlg.m_lf;
+        m_logfont = dlg.GetLogFont();
         SetLogFont();
     }
 }

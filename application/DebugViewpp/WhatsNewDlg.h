@@ -24,6 +24,7 @@ public:
         CHAIN_MSG_MAP(CDarkDialogImpl<CWhatsNewDlg>)
         MSG_WM_INITDIALOG(OnInitDialog)
         MSG_WM_SIZE(OnSize)
+        MSG_WM_DPICHANGED(OnDpiChanged)
         COMMAND_ID_HANDLER_EX(IDOK, OnCloseCmd)
         COMMAND_ID_HANDLER_EX(IDCANCEL, OnCloseCmd)
         CHAIN_MSG_MAP(CDialogResize<CWhatsNewDlg>)
@@ -36,12 +37,15 @@ public:
 
     BOOL OnInitDialog(CWindow wndFocus, LPARAM lInitParam);
     void OnSize(UINT nType, CSize size);
+    void OnDpiChanged(UINT dpiX, UINT dpiY, PRECT rect);
     void OnCloseCmd(UINT uNotifyCode, int nID, CWindow wndCtl);
 
 protected:
     void OnThemeApplied() override;
 
 private:
+    void ApplyZoom();
+
     static std::string EscapeRtf(const std::wstring& s);
     static std::string InlineRtf(const std::wstring& text);
     static std::string MdToRtf(const std::wstring& md, bool dark);

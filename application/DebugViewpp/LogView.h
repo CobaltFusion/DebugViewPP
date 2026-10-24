@@ -176,6 +176,9 @@ public:
         GetClientRect(&clip);
         dc.FillSolidRect(&clip, Colors::WindowBackground());
 
+        // the font of the header (the DC has the system one, a small font that does not follow the DPI)
+        HFONT oldFont = GetFont() != nullptr ? dc.SelectFont(GetFont()) : nullptr;
+        const int margin = MulDiv(6, static_cast<int>(Win32::GetDpiForWindow(m_hWnd)), 96);
         int count = GetItemCount();
         for (int i = 0; i < count; ++i)
         {
@@ -199,11 +202,13 @@ public:
             }
 
             CRect textRect(itemRect);
-            textRect.DeflateRect(6, 0);
+            textRect.DeflateRect(margin, 0);
             dc.SetTextColor(Colors::Text());
             dc.SetBkMode(TRANSPARENT);
             dc.DrawText(text, -1, &textRect, align | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
+        if (oldFont != nullptr)
+            dc.SelectFont(oldFont);
 
         Windows10Workaround();
     }

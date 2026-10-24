@@ -1,5 +1,6 @@
 // (C) Copyright Intrasec 2026.
 #include "WhatsNewDlg.h"
+#include "Win32/Win32Lib.h"
 #include "DebugViewppLib/Colors.h"
 #include <sstream>
 
@@ -220,12 +221,34 @@ BOOL CWhatsNewDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
         }
     }
 
+    ApplyZoom();
+
     // Le focus par defaut irait au RichEdit (premier WS_TABSTOP), montrant un
     // caret/une selection dans un champ en lecture seule : on le met sur "Fermer"
     GetDlgItem(IDOK).SetFocus();
 
     CenterWindow(GetParent());
     return FALSE;
+}
+
+// The rich edit draws its text (sizes in points of the RTF) with the DPI of the system, not the one of the monitor of the window:
+// the zoom is the ratio of the two.
+void CWhatsNewDlg::ApplyZoom()
+{
+    if (!m_richEdit.IsWindow())
+        return;
+    const UINT windowDpi = Win32::GetDpiForWindow(m_hWnd);
+    const UINT systemDpi = Win32::GetDpiForWindow(nullptr);
+    if (windowDpi == systemDpi)
+        m_richEdit.SendMessage(EM_SETZOOM, 0, 0); // no zoom
+    else
+        m_richEdit.SendMessage(EM_SETZOOM, windowDpi, systemDpi);
+}
+
+void CWhatsNewDlg::OnDpiChanged(UINT /*dpiX*/, UINT /*dpiY*/, PRECT /*rect*/)
+{
+    SetMsgHandled(FALSE); // the system resizes the dialog
+    ApplyZoom();
 }
 
 void CWhatsNewDlg::OnSize(UINT /*nType*/, CSize size)

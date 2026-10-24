@@ -377,6 +377,81 @@ public:
             Invalidate();
     }
 
+    UINT TabDpi() const { return m_dpi != 0 ? m_dpi : Win32::GetDpiForWindow(m_hWnd); }
+
+    // The close button is a 15 pixel square at 96 DPI in the base class (it does not use a system metric) and its cross has fixed
+    // margins and a one pixel pen: here they follow the DPI.
+    void CalcSize_CloseButton(LPRECT prcTabItemArea)
+    {
+        const int size = MulDiv(15, static_cast<int>(TabDpi()), 96);
+        if ((prcTabItemArea->right - prcTabItemArea->left) < size)
+        {
+            ::SetRectEmpty(&this->m_rcCloseButton);
+            return;
+        }
+        this->m_rcCloseButton = *prcTabItemArea;
+        if (CTCS_BOTTOM == (this->GetStyle() & CTCS_BOTTOM))
+        {
+            this->m_rcCloseButton.top += 3;
+            this->m_rcCloseButton.right -= 3;
+        }
+        else
+        {
+            this->m_rcCloseButton.top += 1;
+            this->m_rcCloseButton.bottom -= 2;
+            this->m_rcCloseButton.right -= 2;
+        }
+        this->m_rcCloseButton.top = (this->m_rcCloseButton.bottom + this->m_rcCloseButton.top - size) / 2;
+        this->m_rcCloseButton.bottom = this->m_rcCloseButton.top + size;
+        this->m_rcCloseButton.left = this->m_rcCloseButton.right - size;
+        if (this->m_tooltip.IsWindow())
+            this->m_tooltip.SetToolRect(this->m_hWnd, static_cast<UINT>(this->ectcToolTip_Close), &this->m_rcCloseButton);
+        prcTabItemArea->right = this->m_rcCloseButton.left; // the tabs get the rest
+    }
+
+    void DrawCloseButton(LPNMCTCCUSTOMDRAW lpNMCustomDraw)
+    {
+        CDCHandle dc(lpNMCustomDraw->nmcd.hdc);
+        const int dpi = static_cast<int>(TabDpi());
+        const int one = (std::max)(1, MulDiv(1, dpi, 96));
+        const int sp = MulDiv(4, dpi, 96);
+
+        CPen penButtons;
+        penButtons.CreatePen(PS_SOLID, one, lpNMCustomDraw->clrTextInactive);
+        CBrush brushArrow;
+        brushArrow.CreateSolidBrush(lpNMCustomDraw->clrTextInactive);
+        CPenHandle penOld = dc.SelectPen(penButtons);
+        CBrushHandle brushOld = dc.SelectBrush(brushArrow);
+
+        RECT rcX = this->m_rcCloseButton;
+        const bool pressed = this->ectcMouseDownL_CloseButton == (this->m_dwState & this->ectcMouseDown);
+        if (pressed && this->ectcMouseOver_CloseButton == (this->m_dwState & this->ectcMouseOver))
+            ::OffsetRect(&rcX, one, one);
+
+        dc.MoveTo(rcX.left + sp - one, rcX.top + sp);
+        dc.LineTo(rcX.right - sp - one, rcX.bottom - sp);
+        dc.MoveTo(rcX.left + sp, rcX.top + sp);
+        dc.LineTo(rcX.right - sp, rcX.bottom - sp);
+
+        dc.MoveTo(rcX.left + sp - one, rcX.bottom - sp - one);
+        dc.LineTo(rcX.right - sp - one, rcX.top + sp - one);
+        dc.MoveTo(rcX.left + sp, rcX.bottom - sp - one);
+        dc.LineTo(rcX.right - sp, rcX.top + sp - one);
+
+        if (pressed)
+        {
+            if (this->ectcMouseOver_CloseButton == (this->m_dwState & this->ectcMouseOver))
+                dc.DrawEdge(&this->m_rcCloseButton, BDR_SUNKENOUTER, BF_RECT);
+        }
+        else if (this->ectcHotTrack_CloseButton == (this->m_dwState & this->ectcHotTrack))
+        {
+            dc.DrawEdge(&this->m_rcCloseButton, BDR_RAISEDINNER, BF_RECT);
+        }
+
+        dc.SelectBrush(brushOld);
+        dc.SelectPen(penOld);
+    }
+
     UINT m_dpi = 0; // 0: not set, the base class takes the font of the system
 
     // Neutralise les biseaux 3D clairs (bordure de l'onglet actif, filet de separation
@@ -755,7 +830,7 @@ private:
     void FitToolbarBand();
     void FitRebarBands();
     void ScaleRebarBands(UINT oldDpi, UINT newDpi);
-    void ApplyDpiToChrome(UINT oldDpi);
+    void ApplyDpiToChrome(UINT oldDpi, bool rescaleBands = true);
     void ReapplyIconSet();
     void DestroyMenuBitmaps();
     void DestroyIconSetImages();
