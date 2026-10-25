@@ -9,6 +9,7 @@
 #include "QuickFilterState.h"
 #include "resource.h"
 #include "DarkDialog.h"
+#include "HistoryCombo.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -34,7 +35,11 @@ public:
         MSG_WM_INITDIALOG(OnInitDialog)
         MSG_WM_DESTROY(OnDestroy)
         MSG_WM_TIMER(OnTimer)
-        COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, EN_CHANGE, OnTextChanged)
+        COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, CBN_EDITCHANGE, OnTextChanged)
+        COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, CBN_SELENDOK, OnSuggestionChosen)
+        COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, CBN_KILLFOCUS, OnTextKillFocus)
+        COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, CBN_CLOSEUP, OnListClosed)
+        COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, CBN_DROPDOWN, OnListOpening)
         COMMAND_ID_HANDLER_EX(IDC_QUICKFILTER_CLEAR, OnClear)
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_EXCL,      BN_CLICKED, OnCheckboxChanged)
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_HIGHLIGHT,  BN_CLICKED, OnCheckboxChanged)
@@ -69,8 +74,20 @@ protected:
 private:
     static constexpr UINT_PTR kDebounceTimerId = 42;
     static constexpr UINT kDebounceMs = 150;
+    static constexpr UINT_PTR kSuggestTimerId = 43;
+    static constexpr UINT kSuggestMs = 200;
+    static constexpr UINT_PTR kListTimerId = 45; // what waits until the combo has handled its own message (see ApplyPendingList)
+    static constexpr UINT kListMs = 10;
 
     void OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
+    void OnSuggestionChosen(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
+    void OnTextKillFocus(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
+    void OnListClosed(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
+    {
+        m_history.OnCloseUp();
+        SetTimer(kListTimerId, kListMs, nullptr);
+    }
+    void OnListOpening(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/) { m_history.OnDropDown(); }
     void OnCheckboxChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnTrackStop(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
@@ -84,6 +101,7 @@ private:
     CMainFrame& m_mainFrame;
     bool m_suppressNotify = false;
     bool m_regexError = false;
+    CHistoryCombo m_history{L"Software\\Cobalt Fusion\\DebugView++\\QuickFilterHistory"};
     HBRUSH m_errorBrush = nullptr;
     CFont m_font; // set by OnDpiChanged, the font of the template until then
 };

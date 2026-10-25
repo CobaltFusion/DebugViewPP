@@ -19,6 +19,18 @@ CFindDlg::CFindDlg(CMainFrame& mainFrame) :
 
 BOOL CFindDlg::PreTranslateMessage(MSG* pMsg)
 {
+    // Enter searches (IDOK, below) and keeps what was typed in the history (with an entry chosen in the list, the combo does it)
+    const auto keys = m_history.TrackMessage(*pMsg);
+    if (keys.clickToOpen)
+    {
+        m_history.RequestOpen();
+        SetTimer(kListTimerId, kListMs, nullptr);
+    }
+    if (keys.enterWithoutChoice)
+    {
+        m_history.CloseList();
+        m_history.Remember();
+    }
     return IsDialogMessage(pMsg);
 }
 
@@ -28,6 +40,8 @@ BOOL CFindDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
     // grip de redimensionnement (SCROLLBAR 17x17 dans le coin) n'a aucune utilite et
     // reste toujours gris classique, jamais affecte par le theme sombre.
     DlgResize_Init(false);
+
+    m_history.Attach(GetDlgItem(IDC_TEXT));
 
     // Le champ IDC_TEXT demarre vide : les boutons Next/Previous n'ont rien a faire.
     UpdateButtonStates(false);
@@ -42,6 +56,8 @@ BOOL CFindDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
 
 void CFindDlg::OnDestroy()
 {
+    KillTimer(kSuggestTimerId);
+    KillTimer(kListTimerId);
     // register object for message filtering and idle updates
     CMessageLoop* pLoop = _Module.GetMessageLoop();
     if (pLoop != nullptr)
@@ -74,6 +90,16 @@ void CFindDlg::OnNext(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
 
 void CFindDlg::OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
 {
+    if (m_history.IsUpdating())
+        return;
+
+    // the list follows what is typed (not what Up/Down show)
+    if (!m_history.ArrowNavigation())
+    {
+        KillTimer(kSuggestTimerId);
+        SetTimer(kSuggestTimerId, kSuggestMs, nullptr);
+    }
+
     KillTimer(kFindDebounceTimerId);
     auto text = Win32::GetDlgItemText(*this, IDC_TEXT);
     if (text.empty())
@@ -88,9 +114,35 @@ void CFindDlg::OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*
     }
 }
 
+void CFindDlg::OnSuggestionChosen(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
+{
+    if (!m_history.ChooseSuggestion())
+        return;
+    KillTimer(kSuggestTimerId);
+    KillTimer(kFindDebounceTimerId);
+    m_history.Remember();
+    UpdateButtonStates(m_mainFrame.FindNext(Win32::GetDlgItemText(*this, IDC_TEXT)));
+}
+
+void CFindDlg::OnTextKillFocus(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
+{
+    KillTimer(kSuggestTimerId);
+    m_history.Remember();
+}
+
 void CFindDlg::OnTimer(UINT_PTR nIDEvent)
 {
-    if (nIDEvent == kFindDebounceTimerId)
+    if (nIDEvent == kListTimerId)
+    {
+        KillTimer(kListTimerId);
+        m_history.ApplyPendingList();
+    }
+    else if (nIDEvent == kSuggestTimerId)
+    {
+        KillTimer(kSuggestTimerId);
+        m_history.ShowSuggestions();
+    }
+    else if (nIDEvent == kFindDebounceTimerId)
     {
         KillTimer(kFindDebounceTimerId);
         bool hasMatch = m_mainFrame.FindNext(Win32::GetDlgItemText(*this, IDC_TEXT));
@@ -102,6 +154,8 @@ void CFindDlg::OnTimer(UINT_PTR nIDEvent)
 void CFindDlg::OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
 {
     KillTimer(kFindDebounceTimerId);
+    KillTimer(kSuggestTimerId);
+    m_history.CloseList();
     SetDlgItemText(IDC_TEXT, L"");
     m_mainFrame.FindNext(L"");  // clear highlight immediately
     UpdateButtonStates(false);

@@ -8,6 +8,7 @@
 #include "CobaltFusion/AtlWinExt.h"
 #include "resource.h"
 #include "DarkDialog.h"
+#include "HistoryCombo.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -34,7 +35,11 @@ public:
         COMMAND_ID_HANDLER_EX(IDOK, OnNext)
         COMMAND_ID_HANDLER_EX(IDC_NEXT, OnNext)
         COMMAND_ID_HANDLER_EX(IDC_PREVIOUS, OnPrevious)
-        COMMAND_HANDLER_EX(IDC_TEXT, EN_CHANGE, OnTextChanged)
+        COMMAND_HANDLER_EX(IDC_TEXT, CBN_EDITCHANGE, OnTextChanged)
+        COMMAND_HANDLER_EX(IDC_TEXT, CBN_SELENDOK, OnSuggestionChosen)
+        COMMAND_HANDLER_EX(IDC_TEXT, CBN_KILLFOCUS, OnTextKillFocus)
+        COMMAND_HANDLER_EX(IDC_TEXT, CBN_CLOSEUP, OnListClosed)
+        COMMAND_HANDLER_EX(IDC_TEXT, CBN_DROPDOWN, OnListOpening)
         COMMAND_ID_HANDLER_EX(IDC_FIND_CLEAR, OnClear)
         CHAIN_MSG_MAP(CDialogResize<CFindDlg>)
     END_MSG_MAP()
@@ -57,6 +62,14 @@ public:
     void OnPrevious(WORD /*wNotifyCode*/, WORD wID, HWND /*hWndCtl*/) const;
     void OnNext(WORD /*wNotifyCode*/, WORD wID, HWND /*hWndCtl*/);
     void OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
+    void OnSuggestionChosen(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
+    void OnTextKillFocus(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
+    void OnListClosed(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
+    {
+        m_history.OnCloseUp();
+        SetTimer(kListTimerId, kListMs, nullptr);
+    }
+    void OnListOpening(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/) { m_history.OnDropDown(); }
     void OnTimer(UINT_PTR nIDEvent);
     void OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnDpiChanged(UINT oldDpi, UINT newDpi); // rescales the font and the controls
@@ -64,11 +77,16 @@ public:
 private:
     static constexpr UINT_PTR kFindDebounceTimerId = 43;
     static constexpr UINT kFindDebounceMs = 150;
+    static constexpr UINT_PTR kSuggestTimerId = 44;
+    static constexpr UINT kSuggestMs = 200;
+    static constexpr UINT_PTR kListTimerId = 45; // what waits until the combo has handled its own message (see ApplyPendingList)
+    static constexpr UINT kListMs = 10;
 
     void UpdateButtonStates(bool hasMatch);
 
     CMainFrame& m_mainFrame;
     CFont m_font; // set by OnDpiChanged, the font of the template until then
+    CHistoryCombo m_history{L"Software\\Cobalt Fusion\\DebugView++\\FindHistory"};
     // Mirrors the enabled state of IDC_NEXT/IDC_PREVIOUS: IDOK (Enter key) also
     // routes to OnNext regardless of EnableWindow, so it must be gated here too.
     bool m_hasMatch = false;

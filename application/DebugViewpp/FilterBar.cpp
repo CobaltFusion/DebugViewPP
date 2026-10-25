@@ -3,7 +3,10 @@
 // (See accompanying file LICENSE_1_0.txt or copy at
 // http://www.boost.org/LICENSE_1_0.txt)
 
+#include <algorithm>
 #include <regex>
+#include <string>
+#include <vector>
 #include "resource.h"
 #include "MainFrame.h"
 #include "FilterBar.h"
@@ -25,6 +28,27 @@ BOOL CFilterBar::PreTranslateMessage(MSG* pMsg)
     // Escape must not close/destroy the permanent bar
     if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_ESCAPE)
         return FALSE;
+
+    const auto keys = m_history.TrackMessage(*pMsg);
+    if (keys.clickToOpen)
+    {
+        m_history.RequestOpen();
+        SetTimer(kListTimerId, kListMs, nullptr);
+    }
+    if (keys.enterWithoutChoice)
+    {
+        // Enter applies the filter at once and keeps it in the history (with an entry chosen in the list, the combo does it)
+        m_history.CloseList();
+        KillTimer(kDebounceTimerId);
+        KillTimer(kSuggestTimerId);
+        UpdateErrorIndicator();
+        if (!m_regexError)
+        {
+            m_history.Remember();
+            NotifyNow();
+        }
+        return TRUE;
+    }
     return IsDialogMessage(pMsg);
 }
 
@@ -34,6 +58,8 @@ BOOL CFilterBar::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
     // grip de redimensionnement (SCROLLBAR 17x17 dans le coin) n'a aucune utilite et
     // reste toujours gris classique, jamais affecte par le theme sombre.
     DlgResize_Init(false);
+
+    m_history.Attach(GetDlgItem(IDC_QUICKFILTER_TEXT));
 
     CMessageLoop* pLoop = _Module.GetMessageLoop();
     ATLASSERT(pLoop != nullptr);
@@ -45,6 +71,8 @@ BOOL CFilterBar::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
 void CFilterBar::OnDestroy()
 {
     KillTimer(kDebounceTimerId);
+    KillTimer(kSuggestTimerId);
+    KillTimer(kListTimerId);
 
     if (m_errorBrush)
     {
@@ -162,7 +190,7 @@ void CFilterBar::UpdateErrorIndicator()
     bool wasError = m_regexError;
     m_regexError = !ValidateRegex();
     if (m_regexError != wasError)
-        GetDlgItem(IDC_QUICKFILTER_TEXT).Invalidate();
+        ::InvalidateRect(m_history.Edit(), nullptr, TRUE);
 }
 
 LRESULT CFilterBar::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
@@ -170,7 +198,7 @@ LRESULT CFilterBar::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
     HWND hCtrl = reinterpret_cast<HWND>(lParam);
 
     // regex error: m_errorBrush is created by OnThemeApplied, which runs from WM_INITDIALOG on
-    if (m_regexError && m_errorBrush && hCtrl == GetDlgItem(IDC_QUICKFILTER_TEXT))
+    if (m_regexError && m_errorBrush && hCtrl == m_history.Edit())
     {
         CDCHandle dc(reinterpret_cast<HDC>(wParam));
         dc.SetTextColor(Colors::RegexErrorText());
@@ -184,7 +212,7 @@ LRESULT CFilterBar::OnCtlColorEdit(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam)
 
 void CFilterBar::OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
 {
-    if (m_suppressNotify)
+    if (m_suppressNotify || m_history.IsUpdating())
         return;
 
     UpdateErrorIndicator();
@@ -199,6 +227,34 @@ void CFilterBar::OnTextChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCt
     // Start/restart debounce timer
     KillTimer(kDebounceTimerId);
     SetTimer(kDebounceTimerId, kDebounceMs, nullptr);
+
+    // the list follows what is typed (not what Up/Down show)
+    if (!m_history.ArrowNavigation())
+    {
+        KillTimer(kSuggestTimerId);
+        SetTimer(kSuggestTimerId, kSuggestMs, nullptr);
+    }
+}
+
+void CFilterBar::OnSuggestionChosen(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
+{
+    if (!m_history.ChooseSuggestion())
+        return;
+    KillTimer(kSuggestTimerId);
+    KillTimer(kDebounceTimerId);
+    UpdateErrorIndicator();
+    if (!m_regexError)
+    {
+        m_history.Remember();
+        NotifyNow();
+    }
+}
+
+void CFilterBar::OnTextKillFocus(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
+{
+    KillTimer(kSuggestTimerId);
+    if (!m_regexError)
+        m_history.Remember();
 }
 
 void CFilterBar::OnTimer(UINT_PTR nIDEvent)
@@ -207,6 +263,16 @@ void CFilterBar::OnTimer(UINT_PTR nIDEvent)
     {
         KillTimer(kDebounceTimerId);
         NotifyNow();
+    }
+    else if (nIDEvent == kListTimerId)
+    {
+        KillTimer(kListTimerId);
+        m_history.ApplyPendingList();
+    }
+    else if (nIDEvent == kSuggestTimerId)
+    {
+        KillTimer(kSuggestTimerId);
+        m_history.ShowSuggestions();
     }
 }
 
