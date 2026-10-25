@@ -623,6 +623,25 @@ public:
             crPrevious = dc.SetTextColor(lpNMCustomDraw->clrTextInactive);
         }
 
+        if (pItem && !pItem->CanClose())
+        {
+            // The "+" tab is drawn as two bars centered in the tab and on the line of the text of the other tabs: the heavy cross of a font
+            // sits low in its box and DT_LEFT puts it to the left of the padding. Both lengths are even, so the bars are centered on a point.
+            TEXTMETRIC metric = {};
+            dc.GetTextMetrics(&metric);
+            const int dpi = dc.GetDeviceCaps(LOGPIXELSX);
+            const int length = (std::max)(static_cast<int>(metric.tmHeight) * 6 / 10, ::MulDiv(9, dpi, 96)) & ~1;
+            const int thickness = (std::max)(2, ::MulDiv(2, dpi, 96)) & ~1;
+            const int cx = (rcTab.left + rcTab.right) / 2;
+            const int cy = (rcText.top + rcText.bottom) / 2;
+            const COLORREF color = dc.GetTextColor();
+            dc.FillSolidRect(cx - length / 2, cy - thickness / 2, length, thickness, color);
+            dc.FillSolidRect(cx - thickness / 2, cy - length / 2, thickness, length, color);
+            dc.SetTextColor(crPrevious);
+            dc.SelectFont(hOldFont);
+            return;
+        }
+
         rcText.left += this->m_settings.iMargin;
         rcText.right -= this->m_settings.iMargin;
         if (pItem->UsingImage() && !this->m_imageList.IsNull())
