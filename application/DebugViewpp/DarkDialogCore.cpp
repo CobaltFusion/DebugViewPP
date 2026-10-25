@@ -68,6 +68,7 @@ void FrameRectColor(HDC dc, const RECT& rc, COLORREF color)
 }
 
 constexpr UINT_PTR kTabSubclassId = 0x44545442; // 'DTTB'
+constexpr UINT_PTR kGripSubclassId = 0x44544750; // 'DTGP'
 
 // SysTabControl32 has no dark theme: in the dark theme its tabs and its frame are painted here (the page of the tab paints its own area).
 void PaintTab(HWND tab, HDC dc)
@@ -130,6 +131,46 @@ LRESULT CALLBACK TabSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
     return ::DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
+// the size grip that CDialogResize adds at the bottom right of a resizable dialog paints itself with the light theme
+LRESULT CALLBACK GripSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR)
+{
+    switch (msg)
+    {
+    case WM_ERASEBKGND:
+        if (IsDark())
+            return 1; // painted in WM_PAINT
+        break;
+    case WM_PAINT:
+        if (IsDark())
+        {
+            PAINTSTRUCT ps;
+            HDC dc = ::BeginPaint(hwnd, &ps);
+            RECT rc;
+            ::GetClientRect(hwnd, &rc);
+            ::FillRect(dc, &rc, ChromeBrush());
+            // three diagonal rows of 2x2 dots, as the system grip
+            HBRUSH dot = ::CreateSolidBrush(RGB(120, 120, 120));
+            for (int row = 0; row < 3; ++row)
+            {
+                for (int col = 0; col <= row; ++col)
+                {
+                    RECT d = {rc.right - 3 - 4 * col - 2, rc.bottom - 3 - 4 * (row - col) - 2, 0, 0};
+                    d.right = d.left + 2;
+                    d.bottom = d.top + 2;
+                    ::FillRect(dc, &d, dot);
+                }
+            }
+            ::DeleteObject(dot);
+            ::EndPaint(hwnd, &ps);
+            return 0;
+        }
+        break;
+    case WM_NCDESTROY: ::RemoveWindowSubclass(hwnd, GripSubclassProc, id); break;
+    default: break;
+    }
+    return ::DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
 } // namespace
 
 bool IsPushButton(HWND hwnd)
@@ -181,6 +222,11 @@ void ApplyTree(HWND dlg)
             ::GetClassNameW(child, className, static_cast<int>(std::size(className)));
             if (_wcsicmp(className, L"ListBox") == 0)
                 ::SetWindowTheme(child, kind == ThemeKind::Dark ? L"DarkMode_Explorer" : nullptr, nullptr);
+            else if (_wcsicmp(className, L"ScrollBar") == 0 && (style & SBS_SIZEGRIP) != 0)
+            {
+                ::SetWindowSubclass(child, GripSubclassProc, kGripSubclassId, 0);
+                ::InvalidateRect(child, nullptr, TRUE);
+            }
             break;
         }
         }

@@ -49,6 +49,8 @@ private:
         DarkDialogCore::ApplyTree(this->m_hWnd);
         ThemeManager::Get().RegisterThemeWindow(this->m_hWnd);
         OnThemeApplied();
+        // CDialogResize creates its size grip in the WM_INITDIALOG of the dialog, after this handler: apply the theme again once it is done
+        this->PostMessage(WM_APP_THEME_REFRESH_DIALOG);
         return 0;
     }
 
