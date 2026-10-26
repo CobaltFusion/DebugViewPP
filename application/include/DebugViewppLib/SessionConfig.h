@@ -48,12 +48,13 @@ struct SessionConfig
 {
     bool autoNewline = false;
     bool linkViews = false;
+    std::optional<int> dpi;            // the DPI of the window when the widths of the columns (pixels) were saved; files of old versions do not have it
     std::vector<ViewConfig> views;     // in the order of the tabs
     std::vector<SourceConfig> sources; // in the order of the sources dialog
 };
 
 // The JSON format, version 2:
-//   {"version": 2, "autoNewline": false, "linkViews": true,
+//   {"version": 2, "dpi": 96, "autoNewline": false, "linkViews": true,
 //    "views": [{"name": "...", "clockTime": true, "processColors": false, "messageFilters": [...], "processFilters": [...],
 //               "columns": [{"index": 0, "enable": true, "width": 20, "order": 0}, ...]}],
 //    "sources": [{"enabled": true, "description": "...", "type": "UDP Socket", "address": "0.0.0.0", "port": 2021}]}

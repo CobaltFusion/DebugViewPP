@@ -285,7 +285,7 @@ public:
     void SetAutoScrollStop(bool enable);
     // the width and order of the columns as they are now (the user can change them in the header)
     const std::vector<ColumnInfo>& GetColumns();
-    void ReadColumns(const std::vector<ColumnConfig>& columns);
+    void ReadColumns(const std::vector<ColumnConfig>& columns, UINT savedDpi = 0); // savedDpi: the DPI of the widths (0: the one of the window)
     void Clear();
     int GetFocusLine() const;
     void SetFocusLine(int line);

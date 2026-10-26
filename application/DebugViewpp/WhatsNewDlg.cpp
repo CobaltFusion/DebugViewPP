@@ -177,7 +177,11 @@ BOOL CWhatsNewDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
             reg.QueryDWORDValue(L"Height", height) == ERROR_SUCCESS &&
             width > 0 && height > 0)
         {
-            SetWindowPos(nullptr, 0, 0, static_cast<int>(width), static_cast<int>(height), SWP_NOMOVE | SWP_NOZORDER);
+            // the size is in pixels at the DPI of the window when it was saved (not saved by older versions: as it is)
+            DWORD savedDpi = 0;
+            reg.QueryDWORDValue(L"Dpi", savedDpi);
+            const UINT dpi = Win32::GetDpiForWindow(*this);
+            SetWindowPos(nullptr, 0, 0, Win32::ScaleBetweenDpi(static_cast<int>(width), savedDpi, dpi), Win32::ScaleBetweenDpi(static_cast<int>(height), savedDpi, dpi), SWP_NOMOVE | SWP_NOZORDER);
         }
     }
 
@@ -281,6 +285,7 @@ void CWhatsNewDlg::OnCloseCmd(UINT /*uNotifyCode*/, int nID, CWindow /*wndCtl*/)
     {
         reg.SetDWORDValue(L"Width", rect.Width());
         reg.SetDWORDValue(L"Height", rect.Height());
+        reg.SetDWORDValue(L"Dpi", Win32::GetDpiForWindow(*this)); // the size is in pixels at this DPI
     }
 
     EndDialog(nID);

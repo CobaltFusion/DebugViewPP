@@ -209,6 +209,10 @@ std::string SessionConfigToJson(const SessionConfig& config)
         {"views", views},
         {"sources", sources},
     };
+    if (config.dpi)
+    {
+        root["dpi"] = *config.dpi;
+    }
     return root.dump(4);
 }
 
@@ -229,6 +233,11 @@ SessionConfig SessionConfigFromJson(const std::string& text)
     SessionConfig config;
     config.autoNewline = Optional<bool>(root, "autoNewline", "configuration", false);
     config.linkViews = Optional<bool>(root, "linkViews", "configuration", false);
+    const auto dpi = root.find("dpi");
+    if (dpi != root.end() && dpi->is_number_integer() && dpi->get<int>() > 0)
+    {
+        config.dpi = dpi->get<int>();
+    }
 
     if (root.contains("views"))
     {

@@ -1945,7 +1945,7 @@ void CMainFrame::LoadConfiguration(const std::wstring& fileName)
         logView.SetViewProcessColors(views[i].processColors);
         if (views[i].columns)
         {
-            logView.ReadColumns(*views[i].columns);
+            logView.ReadColumns(*views[i].columns, config.dpi ? static_cast<UINT>(*config.dpi) : 0);
         }
     }
 
@@ -1976,6 +1976,7 @@ void CMainFrame::SaveConfiguration(const std::wstring& fileName)
     SessionConfig config;
     config.autoNewline = m_logSources.GetAutoNewLine();
     config.linkViews = m_linkViews;
+    config.dpi = static_cast<int>(m_dpi); // the widths of the columns are in pixels
 
     int views = GetViewCount();
     for (int i = 0; i < views; ++i)

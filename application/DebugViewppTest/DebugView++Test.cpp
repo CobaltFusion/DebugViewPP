@@ -741,6 +741,19 @@ TEST(DebugViewPlusPlusTest, SessionConfigJsonRoundTrip)
     }
 }
 
+TEST(DebugViewPlusPlusTest, SessionConfigKeepsTheDpiOfTheColumnWidths)
+{
+    SessionConfig config;
+    config.dpi = 144;
+    const auto again = SessionConfigFromJson(SessionConfigToJson(config));
+    ASSERT_TRUE(again.dpi.has_value());
+    EXPECT_EQ(*again.dpi, 144);
+
+    // a file of an older version has no DPI: the widths are taken as they are
+    EXPECT_FALSE(SessionConfigFromJson(R"({"version": 2, "views": []})").dpi.has_value());
+    EXPECT_FALSE(SessionConfigFromJson(R"({"version": 2, "dpi": 0, "views": []})").dpi.has_value());
+}
+
 TEST(DebugViewPlusPlusTest, LegacySessionViewsAndSourcesAreOrderedByIndex)
 {
     const auto config = SessionConfigFromLegacyXml(

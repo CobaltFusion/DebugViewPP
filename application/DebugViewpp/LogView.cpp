@@ -2222,8 +2222,9 @@ std::vector<ColumnConfig> MakeColumnConfigs(const std::vector<ColumnInfo>& colum
     return result;
 }
 
-void CLogView::ReadColumns(const std::vector<ColumnConfig>& columns)
+void CLogView::ReadColumns(const std::vector<ColumnConfig>& columns, UINT savedDpi)
 {
+    const UINT dpi = Win32::GetDpiForWindow(*this);
     for (const auto& config : columns)
     {
         if (config.index >= 0 && static_cast<size_t>(config.index) < m_columns.size())
@@ -2235,7 +2236,7 @@ void CLogView::ReadColumns(const std::vector<ColumnConfig>& columns)
             }
             if (config.width)
             {
-                col.column.cx = *config.width;
+                col.column.cx = Win32::ScaleBetweenDpi(*config.width, savedDpi, dpi); // savedDpi 0: as it is
             }
             if (config.order)
             {
@@ -2253,6 +2254,10 @@ void CLogView::LoadSettings(CRegKey& reg)
     SetClockTime(Win32::RegGetDWORDValue(reg, L"ClockTime", 1) != 0);
     SetViewProcessColors(Win32::RegGetDWORDValue(reg, L"ShowProcessColors", 0) != 0);
 
+    // The widths are saved in pixels: they are the ones of the DPI of the window when they were saved (older versions did not save it,
+    // the widths are then taken as they are).
+    const UINT dpi = Win32::GetDpiForWindow(*this);
+    const UINT savedDpi = Win32::RegGetDWORDValue(reg, L"ColumnsDpi", dpi);
     std::vector<ColumnInfo> columns;
     for (int i = 0; i < Column::Count; ++i)
     {
@@ -2264,7 +2269,7 @@ void CLogView::LoadSettings(CRegKey& reg)
 
         ColumnInfo column = m_columns[i];
         column.enable = Win32::RegGetDWORDValue(regColumn, L"Enable", static_cast<DWORD>(column.enable)) != 0;
-        column.column.cx = Win32::RegGetDWORDValue(regColumn, L"Width", column.column.cx);
+        column.column.cx = Win32::ScaleBetweenDpi(static_cast<int>(Win32::RegGetDWORDValue(regColumn, L"Width", static_cast<DWORD>(Win32::ScaleBetweenDpi(column.column.cx, dpi, savedDpi)))), savedDpi, dpi);
         column.column.iOrder = Win32::RegGetDWORDValue(regColumn, L"Order", column.column.iOrder);
         columns.push_back(column);
     }
@@ -2304,6 +2309,7 @@ void CLogView::SaveSettings(CRegKey& reg)
     reg.SetDWORDValue(L"ClockTime", static_cast<DWORD>(GetClockTime()));
     reg.SetDWORDValue(L"ShowProcessColors", static_cast<DWORD>(GetViewProcessColors()));
 
+    reg.SetDWORDValue(L"ColumnsDpi", Win32::GetDpiForWindow(*this)); // the widths below are in pixels at this DPI
     int i = 0;
     for (auto& col : m_columns)
     {
