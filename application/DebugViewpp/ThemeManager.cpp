@@ -1,9 +1,48 @@
 // application/DebugViewpp/ThemeManager.cpp
 #include "ThemeManager.h"
 #include "DebugViewppLib/Colors.h"
+#include <commctrl.h>
+#include <uxtheme.h>
 
 namespace fusion {
 namespace debugviewpp {
+
+namespace {
+
+bool IsTooltip(HWND hwnd)
+{
+    wchar_t className[32] = {};
+    return ::GetClassNameW(hwnd, className, static_cast<int>(std::size(className))) > 0 && _wcsicmp(className, TOOLTIPS_CLASSW) == 0;
+}
+
+void ApplyTooltipTheme(HWND tooltip)
+{
+    ::SetWindowTheme(tooltip, ThemeManager::Get().IsDark() ? L"DarkMode_Explorer" : nullptr, nullptr);
+}
+
+// The tooltips (toolbar, tabs, list of messages) are created by the controls themselves: each one gets the theme when it is created.
+LRESULT CALLBACK TooltipHookProc(int code, WPARAM wParam, LPARAM lParam)
+{
+    if (code == HC_ACTION)
+    {
+        const auto* message = reinterpret_cast<const CWPRETSTRUCT*>(lParam);
+        if (message->message == WM_CREATE && IsTooltip(message->hwnd))
+            ApplyTooltipTheme(message->hwnd);
+    }
+    return ::CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+// The ones that exist when the theme changes keep the theme they were created with: they follow it too.
+void ApplyTooltipThemes()
+{
+    ::EnumThreadWindows(::GetCurrentThreadId(), [](HWND hwnd, LPARAM) -> BOOL {
+        if (IsTooltip(hwnd))
+            ApplyTooltipTheme(hwnd);
+        return TRUE;
+    }, 0);
+}
+
+} // namespace
 
 ThemeManager& ThemeManager::Get()
 {
@@ -44,6 +83,8 @@ void ThemeManager::InitializeBeforeMainWindowCreate(ThemeOverride loadedOverride
     m_processMode = ResolveNativeProcessMode(m_preference, m_environment);
 
     m_compat.InitializeProcess(m_processMode);
+    static HHOOK tooltipHook = ::SetWindowsHookExW(WH_CALLWNDPROCRET, TooltipHookProc, nullptr, ::GetCurrentThreadId()); // once, for the UI thread
+    (void)tooltipHook;
     Colors::Refresh(m_kind); // palette initialisée avant toute peinture
 }
 
@@ -147,6 +188,8 @@ bool ThemeManager::ConsumeRefresh()
     bool changed = decision.needsPalette || processModeChanged;
     if (changed && m_mainHwnd && IsWindow(m_mainHwnd))
         m_compat.SetTitleBarDark(m_mainHwnd, m_kind == ThemeKind::Dark);
+    if (changed)
+        ApplyTooltipThemes();
 
     // ActivationProbe seul (aucun autre indicateur) et rien n'a change : l'appelant
     // (OnThemeRefresh) peut sauter le refresh complet des vues + le redraw.
