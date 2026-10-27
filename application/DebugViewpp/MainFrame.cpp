@@ -315,12 +315,12 @@ void CMainFrame::SetLogging()
 
 void CMainFrame::OnException()
 {
-    errormessage("No additional information available", "Exception occurred");
+    DarkMessageBox::Show(*this, L"No additional information available", L"Exception occurred", MB_ICONERROR | MB_OK);
 }
 
 void CMainFrame::OnException(const std::exception& ex)
 {
-    errormessage(ex.what(), "Exception occurred");
+    DarkMessageBox::Show(*this, WStr(std::string(ex.what())), L"Exception occurred", MB_ICONERROR | MB_OK);
 }
 
 BOOL CMainFrame::PreTranslateMessage(MSG* pMsg)
