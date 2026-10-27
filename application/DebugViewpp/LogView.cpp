@@ -432,6 +432,14 @@ LRESULT CLogView::OnCreate(const CREATESTRUCT* /*pCreate*/)
 {
     DefWindowProc();
 
+    // The colors of the theme are set by RefreshThemeResources, which runs after the creation: until then the list has the system colors (white).
+    if (ThemeManager::Get().IsDark())
+    {
+        SetBkColor(Colors::WindowBackground());
+        SetTextBkColor(Colors::WindowBackground());
+        SetTextColor(Colors::Text());
+    }
+
     m_hdr.SubclassWindow(GetHeader());
 
     // the tooltip with the whole message, the text is requested (TTN_GETDISPINFO) when the tooltip is about to be shown.
