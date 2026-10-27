@@ -39,7 +39,6 @@ public:
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, CBN_SELENDOK, OnSuggestionChosen)
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, CBN_KILLFOCUS, OnTextKillFocus)
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, CBN_CLOSEUP, OnListClosed)
-        COMMAND_HANDLER_EX(IDC_QUICKFILTER_TEXT, CBN_DROPDOWN, OnListOpening)
         COMMAND_ID_HANDLER_EX(IDC_QUICKFILTER_CLEAR, OnClear)
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_EXCL,      BN_CLICKED, OnCheckboxChanged)
         COMMAND_HANDLER_EX(IDC_QUICKFILTER_HIGHLIGHT,  BN_CLICKED, OnCheckboxChanged)
@@ -84,10 +83,8 @@ private:
     void OnTextKillFocus(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnListClosed(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
     {
-        m_history.OnCloseUp();
         SetTimer(kListTimerId, kListMs, nullptr);
     }
-    void OnListOpening(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/) { m_history.OnDropDown(); }
     void OnCheckboxChanged(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnTrackStop(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);

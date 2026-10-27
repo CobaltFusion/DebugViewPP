@@ -39,7 +39,6 @@ public:
         COMMAND_HANDLER_EX(IDC_TEXT, CBN_SELENDOK, OnSuggestionChosen)
         COMMAND_HANDLER_EX(IDC_TEXT, CBN_KILLFOCUS, OnTextKillFocus)
         COMMAND_HANDLER_EX(IDC_TEXT, CBN_CLOSEUP, OnListClosed)
-        COMMAND_HANDLER_EX(IDC_TEXT, CBN_DROPDOWN, OnListOpening)
         COMMAND_ID_HANDLER_EX(IDC_FIND_CLEAR, OnClear)
         CHAIN_MSG_MAP(CDialogResize<CFindDlg>)
     END_MSG_MAP()
@@ -66,10 +65,8 @@ public:
     void OnTextKillFocus(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnListClosed(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/)
     {
-        m_history.OnCloseUp();
         SetTimer(kListTimerId, kListMs, nullptr);
     }
-    void OnListOpening(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/) { m_history.OnDropDown(); }
     void OnTimer(UINT_PTR nIDEvent);
     void OnClear(WORD /*wNotifyCode*/, WORD /*wID*/, HWND /*hWndCtl*/);
     void OnDpiChanged(UINT oldDpi, UINT newDpi); // rescales the font and the controls

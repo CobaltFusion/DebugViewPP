@@ -3,6 +3,7 @@
 #include <uxtheme.h>
 #include "DarkDialogClassify.h"
 #include "ThemeManager.h"
+#include "ThemedComboList.h"
 #include "DebugViewppLib/ButtonColors.h"
 #include "DebugViewppLib/Colors.h"
 
@@ -191,9 +192,15 @@ void ApplyTree(HWND dlg)
             compat.ApplyToControl(child, NativeControlRole::Edit, kind);
             if ((style & WS_BORDER) != 0 && (style & ES_MULTILINE) == 0)
             {
-                // DarkMode_Explorer draws the border of a small bordered edit almost white (seen in FindDlg and FilterBar)
-                const wchar_t* none = kind == ThemeKind::Dark ? L"" : nullptr;
-                ::SetWindowTheme(child, none, none);
+                // the sunken client edge of a small bordered edit is drawn white (seen in FindDlg, FilterBar and FilterDlg): the dark theme keeps only the thin border
+                ::SetWindowTheme(child, kind == ThemeKind::Dark ? L"DarkMode_CFD" : nullptr, nullptr);
+            }
+            // EDITTEXT of a dialog template has no WS_BORDER but a client edge: drawn white (the name of FilterDlg). shortcut: not restored when going back to the light theme
+            if (kind == ThemeKind::Dark && (::GetWindowLongPtrW(child, GWL_EXSTYLE) & WS_EX_CLIENTEDGE) != 0)
+            {
+                ::SetWindowLongPtrW(child, GWL_EXSTYLE, ::GetWindowLongPtrW(child, GWL_EXSTYLE) & ~static_cast<LONG_PTR>(WS_EX_CLIENTEDGE));
+                ::SetWindowLongPtrW(child, GWL_STYLE, static_cast<LONG_PTR>(style | WS_BORDER));
+                ::SetWindowPos(child, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             }
             break;
         case ControlKind::PushButton:
@@ -209,6 +216,9 @@ void ApplyTree(HWND dlg)
                 ::SetWindowTheme(child, L"DarkMode_CFD", L"Combobox");
             else
                 ::SetWindowTheme(child, nullptr, nullptr);
+            // the history combos (CBS_DROPDOWN) take their list over themselves, with a grip
+            if ((style & 3) == CBS_DROPDOWNLIST)
+                ThemedComboList::Adopt(child);
             break;
         case ControlKind::IpAddress:
             // the four fields are edit controls inside the control
