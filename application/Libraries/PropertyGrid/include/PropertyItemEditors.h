@@ -30,6 +30,31 @@
 
 #define PROP_TEXT_INDENT 2
 
+// Drop-down arrow of the owner-drawn button of the editors. The grid answers WM_CTLCOLOREDIT with its colors when SetColors was called
+// (the dark theme): the arrow is then drawn with them, otherwise it is the system scroll button.
+inline void PaintDropArrow(HDC hdc, const RECT& rc, bool pressed, HWND editor)
+{
+	::SendMessage(::GetParent(editor), WM_CTLCOLOREDIT, (WPARAM)hdc, (LPARAM)editor);
+	const COLORREF back = ::GetBkColor(hdc);
+	const COLORREF text = ::GetTextColor(hdc);
+	if (back == ::GetSysColor(COLOR_WINDOW) && text == ::GetSysColor(COLOR_WINDOWTEXT))
+	{
+		::DrawFrameControl(hdc, const_cast<RECT*>(&rc), DFC_SCROLL, pressed ? DFCS_SCROLLDOWN | DFCS_PUSHED : DFCS_SCROLLDOWN);
+		return;
+	}
+	CDCHandle dc(hdc);
+	dc.FillSolidRect(&rc, back);
+	const int cx = (rc.left + rc.right) / 2, cy = (rc.top + rc.bottom) / 2, w = (rc.right - rc.left) / 4;
+	POINT pts[3] = {{cx - w, cy - w / 2}, {cx + w, cy - w / 2}, {cx, cy + w / 2 + 1}};
+	CBrush brush;
+	brush.CreateSolidBrush(text);
+	HBRUSH oldBrush = dc.SelectBrush(brush);
+	HPEN oldPen = dc.SelectPen((HPEN)::GetStockObject(NULL_PEN));
+	dc.Polygon(pts, 3);
+	dc.SelectPen(oldPen);
+	dc.SelectBrush(oldBrush);
+}
+
 
 /////////////////////////////////////////////////////////////////////////////
 // Plain editor with a EDIT box
@@ -398,9 +423,8 @@ public:
 		LPDRAWITEMSTRUCT lpdis = (LPDRAWITEMSTRUCT)lParam;
 		if (m_wndButton != lpdis->hwndItem)
 			return 0;
-		CDCHandle dc(lpdis->hDC);
 		// Paint as dropdown button
-		dc.DrawFrameControl(&lpdis->rcItem, DFC_SCROLL, (lpdis->itemState & ODS_SELECTED) != 0 ? DFCS_SCROLLDOWN | DFCS_PUSHED : DFCS_SCROLLDOWN);
+		PaintDropArrow(lpdis->hDC, lpdis->rcItem, (lpdis->itemState & ODS_SELECTED) != 0, m_hWnd);
 		return 0;
 	}
 };
@@ -559,9 +583,8 @@ public:
 		LPDRAWITEMSTRUCT lpdis = (LPDRAWITEMSTRUCT)lParam;
 		if (m_wndButton != lpdis->hwndItem)
 			return 0;
-		CDCHandle dc(lpdis->hDC);
 		// Paint as dropdown button
-		dc.DrawFrameControl(&lpdis->rcItem, DFC_SCROLL, (lpdis->itemState & ODS_SELECTED) != 0 ? DFCS_SCROLLDOWN | DFCS_PUSHED : DFCS_SCROLLDOWN);
+		PaintDropArrow(lpdis->hDC, lpdis->rcItem, (lpdis->itemState & ODS_SELECTED) != 0, m_hWnd);
 		return 0;
 	}
 };
@@ -721,9 +744,8 @@ public:
 		LPDRAWITEMSTRUCT lpdis = (LPDRAWITEMSTRUCT)lParam;
 		if (m_wndButton != lpdis->hwndItem)
 			return 0;
-		CDCHandle dc(lpdis->hDC);
 		// Paint as dropdown button
-		dc.DrawFrameControl(&lpdis->rcItem, DFC_SCROLL, (lpdis->itemState & ODS_SELECTED) != 0 ? DFCS_SCROLLDOWN | DFCS_PUSHED : DFCS_SCROLLDOWN);
+		PaintDropArrow(lpdis->hDC, lpdis->rcItem, (lpdis->itemState & ODS_SELECTED) != 0, m_hWnd);
 		return 0;
 	}
 };

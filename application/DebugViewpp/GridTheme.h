@@ -106,6 +106,19 @@ inline LRESULT CALLBACK HeaderProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     return ::DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
+constexpr UINT_PTR kListColorSubclassId = 0x4752434C; // 'GRCL'
+
+// The drop-down list of an in-place editor (the Type column) asks the editor for its colors, and the editor does not answer: the list
+// stays light. The grid answers (CPropertyGridImpl::OnCtlColor), the request is passed to it.
+inline LRESULT CALLBACK ListColorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR)
+{
+    if (msg == WM_CTLCOLORLISTBOX)
+        return ::SendMessageW(::GetParent(hwnd), msg, wParam, lParam);
+    if (msg == WM_NCDESTROY)
+        ::RemoveWindowSubclass(hwnd, ListColorProc, id);
+    return ::DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
 } // namespace GridThemeDetail
 
 // The property grid (the grids of the filter and the source dialogs) and its in-place editors follow the theme: the colors of the
@@ -136,12 +149,14 @@ inline void ApplyGridTheme(CPropertyGridCtrl& grid)
         auto& current = ThemeManager::Get();
         wchar_t className[64] = {};
         ::GetClassNameW(editor, className, static_cast<int>(std::size(className)));
-        if (_wcsicmp(className, L"Edit") == 0)
+        if (_wcsicmp(className, L"Edit") == 0 || _wcsicmp(className, L"WTL_InplacePropertyEdit") == 0) // the superclass of the text editor
             current.Compat().ApplyToControl(editor, NativeControlRole::Edit, current.Kind());
         else if (_wcsicmp(className, L"ComboBox") == 0)
             ::SetWindowTheme(editor, current.IsDark() ? L"DarkMode_CFD" : nullptr, current.IsDark() ? L"Combobox" : nullptr);
         else if (_wcsicmp(className, L"Button") == 0)
             current.Compat().ApplyToControl(editor, NativeControlRole::Button, current.Kind());
+        else if (_wcsnicmp(className, L"WTL_InplaceProperty", 19) == 0)
+            ::SetWindowSubclass(editor, GridThemeDetail::ListColorProc, GridThemeDetail::kListColorSubclassId, 0);
     };
 }
 

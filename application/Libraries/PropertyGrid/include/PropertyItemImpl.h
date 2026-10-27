@@ -585,12 +585,24 @@ public:
 		if (rcMark.top + cyThumb >= rcMark.bottom)
 			rcMark.top -= rcMark.top + cyThumb - rcMark.bottom + 1;
 		rcMark.bottom = rcMark.top + cyThumb;
-		UINT uState = DFCS_BUTTONCHECK | DFCS_FLAT;
+		// A flat check box in the colors of the grid (DFCS_FLAT is black on white whatever the theme)
+		const COLORREF clr = (di.state & ODS_DISABLED) != 0 ? di.clrDisabled : di.clrText;
+		CDCHandle dc(di.hDC);
+		CBrush brush;
+		brush.CreateSolidBrush(clr);
+		dc.FillSolidRect(&rcMark, di.clrBack);
+		dc.FrameRect(&rcMark, brush);
 		if (m_bValue)
-			uState |= DFCS_CHECKED;
-		if ((di.state & ODS_DISABLED) != 0)
-			uState |= DFCS_INACTIVE;
-		::DrawFrameControl(di.hDC, &rcMark, DFC_BUTTON, uState);
+		{
+			CPen pen;
+			pen.CreatePen(PS_SOLID, 2, clr);
+			HPEN oldPen = dc.SelectPen(pen);
+			const int w = rcMark.right - rcMark.left;
+			dc.MoveTo(rcMark.left + w / 5, rcMark.top + w / 2);
+			dc.LineTo(rcMark.left + w * 2 / 5, rcMark.bottom - w / 4);
+			dc.LineTo(rcMark.right - w / 5, rcMark.top + w / 4);
+			dc.SelectPen(oldPen);
+		}
 	}
 
 	BOOL Activate(UINT action, LPARAM /*lParam*/)
