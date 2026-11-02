@@ -351,6 +351,7 @@ private:
     void OnLButtonDown(UINT flags, CPoint point);
     void OnMouseMove(UINT flags, CPoint point);
     void OnSize(UINT type, CSize size);
+    BOOL OnEraseBkgnd(CDCHandle dc);
     CSize m_clientSize; // the client size at the last WM_SIZE, to know the area a resize adds
     void OnLButtonUp(UINT nFlags, CPoint point);
     void OnTimer(UINT_PTR nIDEvent);

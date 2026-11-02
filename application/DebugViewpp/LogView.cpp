@@ -205,6 +205,7 @@ BEGIN_MSG_MAP2(CLogView)
     MSG_WM_LBUTTONUP(OnLButtonUp)
     MSG_WM_TIMER(OnTimer)
     MSG_WM_SIZE(OnSize)
+    MSG_WM_ERASEBKGND(OnEraseBkgnd)
     MSG_WM_KEYDOWN(OnKeyDown)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(NM_CLICK, OnClick)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(NM_DBLCLK, OnDblClick)
@@ -706,6 +707,22 @@ void CLogView::OnLButtonDown(UINT flags, CPoint point)
     m_dragStart.x += GetScrollPos(SB_HORZ);
     m_dragEnd.x += GetScrollPos(SB_HORZ);
     Invalidate();
+}
+
+// The double buffer swallows WM_ERASEBKGND (nothing is drawn until the next WM_PAINT). When the window is restored from the taskbar the
+// system erases every window at once but the list paints later, so its area stays white in between. In the dark theme fill it at once.
+BOOL CLogView::OnEraseBkgnd(CDCHandle dc)
+{
+    if (!ThemeManager::Get().IsDark())
+    {
+        SetMsgHandled(FALSE); // MSG_WM_ERASEBKGND sets it to TRUE before the call
+        return FALSE;
+    }
+
+    CRect clip;
+    dc.GetClipBox(&clip);
+    dc.FillSolidRect(&clip, Colors::WindowBackground());
+    return TRUE;
 }
 
 // The area a list gains when it grows is shown white until the list paints it, which is after the window that holds it was shown
