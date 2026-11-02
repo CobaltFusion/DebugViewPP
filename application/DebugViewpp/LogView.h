@@ -350,6 +350,8 @@ private:
     void OnContextMenu(HWND hWnd, CPoint pt);
     void OnLButtonDown(UINT flags, CPoint point);
     void OnMouseMove(UINT flags, CPoint point);
+    void OnSize(UINT type, CSize size);
+    CSize m_clientSize; // the client size at the last WM_SIZE, to know the area a resize adds
     void OnLButtonUp(UINT nFlags, CPoint point);
     void OnTimer(UINT_PTR nIDEvent);
     BOOL OnSetCursor(CWindow wnd, UINT nHitTest, UINT message);
@@ -410,13 +412,15 @@ private:
     int GetTextIndex(CDCHandle dc, int iItem, int xPos) const;
     int TextHighlightHitTest(int iItem, const POINT& pt);
     std::wstring GetColumnText(int iItem, Column::type column) const;
+    std::wstring GetColumnText(const Message& msg, int iItem, Column::type column) const;
     RECT GetItemRect(int iItem, unsigned code) const;
     RECT GetSubItemRect(int iItem, int iSubItem, unsigned code) const;
     void DrawItem(CDCHandle dc, int iItem, unsigned iItemState) const;
     Highlight GetSelectionHighlight(CDCHandle dc, int iItem) const;
     std::vector<Highlight> GetHighlights(std::wstring_view text) const;
     void DrawBookmark(CDCHandle dc, int iItem) const;
-    void DrawSubItem(CDCHandle dc, int iItem, int iSubItem, const ItemData& data) const;
+    RECT GetCachedSubItemRect(const RECT& itemRect, int iItem, int iSubItem) const;
+    void DrawSubItem(CDCHandle dc, const RECT& itemRect, int iItem, int iSubItem, int margin, const ItemData& data) const;
 
     ItemData GetItemData(int iItem) const;
 
@@ -453,6 +457,12 @@ private:
     MatchColors m_matchColors;
     CMyHeaderCtrl m_hdr;
     std::vector<ColumnInfo> m_columns;
+    std::vector<Column::type> m_subItemColumns; // the column of every column of the list (the index is the sub item), set by UpdateColumns
+    mutable std::vector<std::pair<int, int>> m_subItemX; // left and right of every column relative to the item, valid during one paint
+    // asked from the list and the header once per paint instead of once per item (a message each), -1 = not asked yet, reset by DoPaint
+    mutable int m_paintFirstColumnWidth = -1;
+    mutable int m_paintSubItemCount = -1;
+    mutable int m_paintBitmapMargin = -1;
     int m_firstLine;
     double m_timeOrigin; // the offset time (not the clock time) is shown relative to this, the time of the line the view was reset to
     std::deque<LogLine> m_logLines;
@@ -474,6 +484,7 @@ private:
     CToolTipCtrl m_toolTip;
     std::wstring m_toolTipText; // the text the tooltip points to
     int m_toolTipItem = -1;
+    int m_toolTipMaxWidth = 0; // in pixels, follows the monitor the list is on
     bool m_linesCopied = false; // the lines are copied from another view, they do not have to be filtered when the window is created
     UndoRedoStack<LogFilter> m_filterHistory;
     void RememberFilters(); // call before the filters are changed

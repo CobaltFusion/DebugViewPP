@@ -100,6 +100,29 @@ void ExtTextOut(HDC hdc, const POINT& pt, const RECT& rect, const std::wstring& 
     ::ExtTextOutW(hdc, pt.x, pt.y, ETO_CLIPPED | ETO_OPAQUE, &rect, text.c_str(), static_cast<UINT>(text.size()), nullptr);
 }
 
+// DrawText costs 20 to 30 us for the short texts of the other columns (it parses its flags and measures the text more than once).
+// One measure and one ExtTextOut do the same when the text fits; DrawText still does the ellipsis when it does not.
+void DrawColumnText(HDC hdc, RECT rect, const std::wstring& text, unsigned align)
+{
+    const int length = static_cast<int>(text.size());
+    SIZE size = {};
+    if (GetTextExtentPoint32W(hdc, text.c_str(), length, &size) != 0 && size.cx <= rect.right - rect.left)
+    {
+        int x = rect.left;
+        if (align == DT_CENTER)
+        {
+            x += (rect.right - rect.left - size.cx) / 2;
+        }
+        else if (align == DT_RIGHT)
+        {
+            x = rect.right - size.cx;
+        }
+        ::ExtTextOutW(hdc, x, rect.top + (rect.bottom - rect.top - size.cy) / 2, ETO_CLIPPED, &rect, text.c_str(), static_cast<UINT>(length), nullptr);
+        return;
+    }
+    ::DrawTextW(hdc, text.c_str(), length, &rect, align | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+}
+
 int GetTextOffset(HDC hdc, const std::string& s, int xPos)
 {
     auto exp = TabsToSpaces(s);
@@ -181,6 +204,7 @@ BEGIN_MSG_MAP2(CLogView)
     MSG_WM_MOUSEMOVE(OnMouseMove)
     MSG_WM_LBUTTONUP(OnLButtonUp)
     MSG_WM_TIMER(OnTimer)
+    MSG_WM_SIZE(OnSize)
     MSG_WM_KEYDOWN(OnKeyDown)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(NM_CLICK, OnClick)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(NM_DBLCLK, OnDblClick)
@@ -319,24 +343,20 @@ void CLogView::OnException(const std::exception& ex)
     FUSION_REPORT_EXCEPTION(ex.what());
 }
 
+// These are called several times for every item that is drawn, so they use the map made by UpdateColumns instead of asking the list.
 int CLogView::ColumnToSubItem(Column::type iColumn) const
 {
-    int columns = GetHeader().GetItemCount();
-    for (int iSubItem = 0; iSubItem < columns; ++iSubItem)
-    {
-        LVCOLUMN column;
-        column.mask = LVCF_SUBITEM;
-        GetColumn(iSubItem, &column);
-        if (column.iSubItem == iColumn)
-        {
-            return iSubItem;
-        }
-    }
-    return 0;
+    const auto it = std::find(m_subItemColumns.begin(), m_subItemColumns.end(), iColumn);
+    return it == m_subItemColumns.end() ? 0 : static_cast<int>(it - m_subItemColumns.begin());
 }
 
 Column::type CLogView::SubItemToColumn(int iSubItem) const
 {
+    if (iSubItem >= 0 && iSubItem < static_cast<int>(m_subItemColumns.size()))
+    {
+        return m_subItemColumns[iSubItem];
+    }
+
     LVCOLUMN column;
     column.mask = LVCF_SUBITEM;
     GetColumn(iSubItem, &column);
@@ -399,11 +419,14 @@ void CLogView::UpdateColumns()
     }
 
     int col = 0;
+    m_subItemColumns.clear();
+    m_subItemX.clear();
     for (auto* pItem : shown)
     {
         LVCOLUMN column = pItem->column;
         column.mask &= ~static_cast<UINT>(LVCF_ORDER);
         InsertColumn(col++, &column);
+        m_subItemColumns.push_back(static_cast<Column::type>(pItem->column.iSubItem));
     }
 
     std::vector<int> order(shown.size());
@@ -685,9 +708,47 @@ void CLogView::OnLButtonDown(UINT flags, CPoint point)
     Invalidate();
 }
 
+// The area a list gains when it grows is shown white until the list paints it, which is after the window that holds it was shown
+// (measured: 7 resizes out of 8 had a white frame). Fill just that area, at once, with the background of the theme.
+void CLogView::OnSize(UINT /*type*/, CSize size)
+{
+    SetMsgHandled(win32::False);
+    const CSize old = m_clientSize;
+    m_clientSize = size;
+    if (!ThemeManager::Get().IsDark() || old.cx == 0 || (size.cx <= old.cx && size.cy <= old.cy))
+    {
+        return;
+    }
+
+    CClientDC dc(m_hWnd);
+    const COLORREF color = Colors::WindowBackground();
+    if (size.cx > old.cx)
+    {
+        dc.FillSolidRect(old.cx, 0, size.cx - old.cx, size.cy, color);
+    }
+    if (size.cy > old.cy)
+    {
+        dc.FillSolidRect(0, old.cy, size.cx, size.cy - old.cy, color);
+    }
+}
+
 void CLogView::OnMouseMove(UINT /*flags*/, CPoint point)
 {
     SetMsgHandled(win32::False);
+
+    // half the width of the monitor the list is on (its size and DPI can differ from the primary one); set here, before the tooltip is
+    // shown, because changing it while the tooltip asks for its text does not work
+    MONITORINFO monitor = {sizeof(monitor)};
+    if (::GetMonitorInfo(::MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST), &monitor))
+    {
+        // the tooltip scales the maximum width with the DPI of the window (measured: 2211 px for 1280 at 168 DPI), so give it the one at 96 DPI
+        const int width = MulDiv((monitor.rcMonitor.right - monitor.rcMonitor.left) / 2, 96, static_cast<int>(Win32::GetDpiForWindow(m_hWnd)));
+        if (width != m_toolTipMaxWidth)
+        {
+            m_toolTipMaxWidth = width;
+            m_toolTip.SetMaxTipWidth(m_toolTipMaxWidth);
+        }
+    }
 
     // the tooltip shows the message of the item below the mouse, hide it when the mouse moves to another item so it is requested again
     const int item = GetMessageItemAt(point);
@@ -1134,7 +1195,15 @@ void DrawHighlightedText(HDC hdc, const RECT& columnRect, std::wstring text, std
     RECT rect = columnRect;
     InsertHighlight(highlights, selection);
     ClipTextToVisibleRange(hdc, rect, text, highlights);
-    AddEllipsis(hdc, text, rect.right - rect.left);
+
+    // shortcut: a text of n characters is no wider than n times the widest character, so it is not measured when that fits
+    // (a glyph from a fallback font can be wider than tmMaxCharWidth: the text is then only clipped, without the ellipsis)
+    const int columnWidth = rect.right - rect.left;
+    TEXTMETRICW metrics = {};
+    if (GetTextMetricsW(hdc, &metrics) == 0 || static_cast<long long>(text.size()) * metrics.tmMaxCharWidth > columnWidth)
+    {
+        AddEllipsis(hdc, text, columnWidth);
+    }
 
     int textSize = static_cast<int>(text.size());
     int height = GetTextSize(hdc, text, textSize).cy;
@@ -1177,26 +1246,37 @@ void CLogView::DrawBookmark(CDCHandle dc, int iItem) const
 ItemData CLogView::GetItemData(int iItem) const
 {
     ItemData data;
-    data.text[Column::Line] = GetItemWText(iItem, ColumnToSubItem(Column::Line));
-    data.text[Column::Date] = GetItemWText(iItem, ColumnToSubItem(Column::Date));
-    data.text[Column::Time] = GetItemWText(iItem, ColumnToSubItem(Column::Time));
-    data.text[Column::Pid] = GetItemWText(iItem, ColumnToSubItem(Column::Pid));
-    data.text[Column::Process] = GetItemWText(iItem, ColumnToSubItem(Column::Process));
-    auto text = TabsToSpaces(m_logFile[m_logLines[iItem].line].text);
-    data.highlights = GetHighlights(WStr(m_logFile[m_logLines[iItem].line].text).str());
+    // the texts come from the log file directly: asking the list for them (LVM_GETITEMTEXT) costs a notification round trip each
+    const Message msg = m_logFile[m_logLines[iItem].line];
+    // only the columns that are shown (the date, for one, is formatted for nothing otherwise)
+    for (auto column : {Column::Line, Column::Date, Column::Time, Column::Pid, Column::Process})
+    {
+        if (m_columns[column].enable)
+        {
+            data.text[column] = GetColumnText(msg, iItem, column);
+        }
+    }
+    auto text = TabsToSpaces(msg.text);
+    data.highlights = GetHighlights(WStr(msg.text).str());
     data.text[Column::Message] = WStr(text).str();
-    data.color = GetTextColor(m_logFile[m_logLines[iItem].line]);
+    data.color = GetTextColor(msg);
     return data;
 }
 
 Highlight CLogView::GetSelectionHighlight(CDCHandle dc, int iItem) const
 {
+    // no drag: nothing to ask the list for (this is called for every item of every paint)
+    if (!m_dragging)
+    {
+        return Highlight(0, 0, 0, TextColor(0, 0));
+    }
+
     auto rect = GetSubItemRect(iItem, ColumnToSubItem(Column::Message), LVIR_BOUNDS);
     auto dragStart = m_dragStart;
     dragStart.x -= GetScrollPos(SB_HORZ);
     auto dragEnd = m_dragEnd;
     dragEnd.x -= GetScrollPos(SB_HORZ);
-    if (!m_dragging || !Contains(rect, dragStart))
+    if (!Contains(rect, dragStart))
     {
         return Highlight(0, 0, 0, TextColor(0, 0));
     }
@@ -1209,12 +1289,31 @@ Highlight CLogView::GetSelectionHighlight(CDCHandle dc, int iItem) const
     return Highlight(0, begin, end, TextColor(Colors::DragSelectionBackground(), Colors::DragSelectionText()));
 }
 
-void CLogView::DrawSubItem(CDCHandle dc, int iItem, int iSubItem, const ItemData& data) const
+// The columns are at the same place in every item of a paint (DoPaint forgets them): they are measured once, from the first item
+// drawn, instead of one LVM_GETSUBITEMRECT for every column of every item.
+RECT CLogView::GetCachedSubItemRect(const RECT& itemRect, int iItem, int iSubItem) const
+{
+    if (m_subItemX.size() != m_subItemColumns.size())
+    {
+        m_subItemX.clear();
+        for (int i = 0; i < static_cast<int>(m_subItemColumns.size()); ++i)
+        {
+            const RECT rect = GetSubItemRect(iItem, i, LVIR_BOUNDS);
+            m_subItemX.emplace_back(rect.left - itemRect.left, rect.right - itemRect.left);
+        }
+    }
+
+    RECT rect = itemRect;
+    rect.left = itemRect.left + m_subItemX[iSubItem].first;
+    rect.right = itemRect.left + m_subItemX[iSubItem].second;
+    return rect;
+}
+
+void CLogView::DrawSubItem(CDCHandle dc, const RECT& itemRect, int iItem, int iSubItem, int margin, const ItemData& data) const
 {
     auto column = SubItemToColumn(iSubItem);
     const auto& text = data.text[column];
-    RECT rect = GetSubItemRect(iItem, iSubItem, LVIR_BOUNDS);
-    int margin = GetHeader().GetBitmapMargin();
+    RECT rect = GetCachedSubItemRect(itemRect, iItem, iSubItem);
     rect.left += margin;
     rect.right -= margin;
     if (column == Column::Message)
@@ -1222,15 +1321,21 @@ void CLogView::DrawSubItem(CDCHandle dc, int iItem, int iSubItem, const ItemData
         return DrawHighlightedText(dc, rect, text, data.highlights, GetSelectionHighlight(dc, iItem));
     }
 
-    HDITEM item;
-    item.mask = HDI_FORMAT;
-    unsigned align = (GetHeader().GetItem(iSubItem, &item)) != 0 ? GetTextAlign(item) : DT_LEFT;
-    dc.DrawText(text.c_str(), static_cast<int>(text.size()), &rect, align | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    // the alignment is the one the column was created with (the header is not asked for it, that is a message for every item and column)
+    unsigned align = DT_LEFT;
+    switch (m_columns[column].column.fmt & LVCFMT_JUSTIFYMASK)
+    {
+    case LVCFMT_CENTER: align = DT_CENTER; break;
+    case LVCFMT_RIGHT: align = DT_RIGHT; break;
+    default: break;
+    }
+    DrawColumnText(dc, rect, text, align);
 }
 
 void CLogView::DrawItem(CDCHandle dc, int iItem, unsigned /*iItemState*/) const
 {
     auto rect = GetItemRect(iItem, LVIR_BOUNDS);
+    const RECT itemRect = rect;
     auto data = GetItemData(iItem);
 
     bool selected = GetItemState(iItem, LVIS_SELECTED) == LVIS_SELECTED;
@@ -1238,17 +1343,27 @@ void CLogView::DrawItem(CDCHandle dc, int iItem, unsigned /*iItemState*/) const
     auto bkColor = selected ? Colors::SelectionBackground() : data.color.back;
     auto txColor = selected ? Colors::SelectionText() : data.color.fore;
 
-    rect.left += GetColumnWidth(0);
+    if (m_paintFirstColumnWidth < 0)
+    {
+        m_paintFirstColumnWidth = GetColumnWidth(0);
+    }
+    rect.left += m_paintFirstColumnWidth;
     dc.FillSolidRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, bkColor);
 
     Win32::ScopedBkColor bcol(dc, bkColor);
     Win32::ScopedTextColor tcol(dc, txColor);
 
-    int subitemCount = GetHeader().GetItemCount();
+    if (m_paintSubItemCount < 0)
+    {
+        m_paintSubItemCount = GetHeader().GetItemCount();
+        m_paintBitmapMargin = GetHeader().GetBitmapMargin();
+    }
+    const int subitemCount = m_paintSubItemCount;
+    const int margin = m_paintBitmapMargin;
     DrawBookmark(dc, iItem);
     for (int i = 1; i < subitemCount; ++i)
     {
-        DrawSubItem(dc, iItem, i, data);
+        DrawSubItem(dc, itemRect, iItem, i, margin, data);
     }
     //if (focused)
     //    dc.DrawFocusRect(&rect);
@@ -1256,9 +1371,11 @@ void CLogView::DrawItem(CDCHandle dc, int iItem, unsigned /*iItemState*/) const
 
 std::wstring CLogView::GetColumnText(int iItem, Column::type column) const
 {
-    int line = m_logLines[iItem].line;
-    const Message& msg = m_logFile[line];
+    return GetColumnText(m_logFile[m_logLines[iItem].line], iItem, column);
+}
 
+std::wstring CLogView::GetColumnText(const Message& msg, int iItem, Column::type column) const
+{
     switch (column)
     {
     case Column::Line: return std::to_wstring(iItem + 1ULL);
@@ -1316,8 +1433,32 @@ LRESULT CLogView::OnToolTipGetDispInfo(NMHDR* pnmh)
     ScreenToClient(&point);
 
     const int item = GetMessageItemAt(point);
-    // the tooltip wraps the text itself (see SetMaxTipWidth), so no line length is imposed
-    m_toolTipText = item < 0 ? L"" : MakeInfoTipText(WStr(m_logFile[m_logLines[item].line].text).str(), std::numeric_limits<size_t>::max(), 100000);
+    m_toolTipText.clear(); // an empty text shows no tooltip
+    if (item >= 0)
+    {
+        // only when the message is not entirely visible: it contains an EOL or is wider than the column
+        const std::string& raw = m_logFile[m_logLines[item].line].text;
+        bool needed = raw.find_first_of("\r\n") != std::string::npos;
+        if (!needed)
+        {
+            const auto text = WStr(TabsToSpaces(raw)).str();
+            CClientDC dc(m_hWnd);
+            const HFONT oldFont = dc.SelectFont(GetFont());
+            const RECT rect = GetSubItemRect(item, ColumnToSubItem(Column::Message), LVIR_BOUNDS);
+            const int margin = GetHeader().GetBitmapMargin();
+            const int width = GetTextSize(dc.m_hDC, text, static_cast<int>(text.size())).cx;
+            dc.SelectFont(oldFont);
+            // the message column is much wider than the list (long messages are reached by scrolling), what limits the text is the visible part
+            CRect client;
+            GetClientRect(&client);
+            needed = rect.left + margin + width > (std::min)(static_cast<int>(rect.right) - margin, static_cast<int>(client.right));
+        }
+        if (needed)
+        {
+            // the tooltip wraps the text itself (see SetMaxTipWidth), so no line length is imposed
+            m_toolTipText = MakeInfoTipText(WStr(raw).str(), std::numeric_limits<size_t>::max(), 100000);
+        }
+    }
 
     auto pInfo = reinterpret_cast<NMTTDISPINFOW*>(pnmh);
     pInfo->lpszText = m_toolTipText.data();
@@ -1728,6 +1869,8 @@ LRESULT CLogView::OnCustomDraw(NMHDR* pnmh)
 
 LRESULT CLogView::DoPaint(CDCHandle dc)
 {
+    m_subItemX.clear();
+    m_paintFirstColumnWidth = m_paintSubItemCount = m_paintBitmapMargin = -1;
     RECT rect;
     dc.GetClipBox(&rect);
     dc.FillSolidRect(&rect, Colors::WindowBackground());
@@ -2296,8 +2439,7 @@ void CLogView::LoadSettings(CRegKey& reg)
         LoadFilterSettings(m_filter.processFilters, regFilters);
     }
 
-    // Restore quick filter state (load before ApplyFilters so it takes effect)
-    m_quickFilterState.text = Win32::RegGetStringValue(reg, L"QuickFilterText", L"");
+    // Restore the quick filter options, not its text: a typed filter must not survive a restart
     DWORD qfFlags = Win32::RegGetDWORDValue(reg, L"QuickFilterFlags", 0);
     m_quickFilterState.exclude   = (qfFlags & (1u << 0)) != 0;
     m_quickFilterState.highlight = (qfFlags & (1u << 1)) != 0;
@@ -2339,8 +2481,7 @@ void CLogView::SaveSettings(CRegKey& reg)
         SaveFilterSettings(m_filter.processFilters, regFilters);
     }
 
-    // Quick filter state — write wide string directly, no Str() roundtrip
-    reg.SetStringValue(L"QuickFilterText", m_quickFilterState.text.c_str());
+    // Quick filter options only; its text is deliberately not persisted
     DWORD qfFlags = 0;
     if (m_quickFilterState.exclude)   qfFlags |= (1u << 0);
     if (m_quickFilterState.highlight) qfFlags |= (1u << 1);

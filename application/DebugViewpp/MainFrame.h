@@ -319,8 +319,25 @@ public:
     BEGIN_MSG_MAP(CDarkTabCtrl)
         MESSAGE_HANDLER(WM_SETTINGCHANGE, OnDarkSettingChange)
         MESSAGE_HANDLER(WM_SYSCOLORCHANGE, OnDarkSettingChange)
+        MESSAGE_HANDLER(WM_ERASEBKGND, OnDarkEraseBkgnd)
         CHAIN_MSG_MAP(baseClass)
     END_MSG_MAP()
+
+    // The base class draws into a double buffer and does not erase: a new surface (the window restored after a long time minimized)
+    // shows white until the tabs have painted. Only the area to repaint (the clip box of the DC) is filled.
+    LRESULT OnDarkEraseBkgnd(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& bHandled)
+    {
+        if (!ThemeManager::Get().IsDark())
+        {
+            bHandled = FALSE;
+            return 0;
+        }
+        CDCHandle dc(reinterpret_cast<HDC>(wParam));
+        CRect rc;
+        dc.GetClipBox(&rc);
+        dc.FillSolidRect(&rc, Colors::WindowBackground());
+        return 1;
+    }
 
     // La classe de base recree m_hbrBackground depuis COLOR_BTNFACE (blanc en theme
     // clair) a chaque WM_SETTINGCHANGE/WM_SYSCOLORCHANGE (DotNetTabCtrl.h, OnSettingChange),
