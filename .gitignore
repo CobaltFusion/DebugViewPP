@@ -28,3 +28,8 @@ DebugView++/
 Libraries/
 OutputForwarderVSIX/
 titan_crash_debugview_43mb.log
+# Local tooling and backup files
+.claude/
+.claude-flow/
+*.bak
+TODO.md
