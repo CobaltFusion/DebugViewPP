@@ -4,7 +4,9 @@
 // http://www.boost.org/LICENSE_1_0.txt)
 
 // #include "stdafx.h"
+#include <cmath>
 #include <cstdlib>
+#include <unordered_map>
 #include "DebugViewppLib/Colors.h"
 #include "DebugViewppLib/ThemePalette.h"
 #include "CobaltFusion/Math.h"
@@ -22,6 +24,7 @@ extern const COLORREF Auto = 0x80808080;
 // ajouter une synchronisation.
 static ThemePalette s_current;
 static ThemeKind s_kind = ThemeKind::Light;
+static std::unordered_map<COLORREF, COLORREF> s_adapted; // Adapt() results of the current theme
 
 SystemColors ReadSystemColors()
 {
@@ -41,6 +44,7 @@ void Refresh(ThemeKind kind)
 {
     // Unique point de construction de la palette
     s_kind = kind;
+    s_adapted.clear();
     s_current = BuildThemePalette(kind, ReadSystemColors());
 }
 
@@ -82,6 +86,55 @@ static bool IsDarkPalette()
     return s_kind == ThemeKind::Dark; // not HighContrast: its colors are the system ones and must not be adapted
 }
 
+// Oklab conversions (Bjorn Ottosson, public domain)
+struct Oklab
+{
+    double L, a, b;
+};
+
+static double SrgbToLinear(int c)
+{
+    const double v = c / 255.0;
+    return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+}
+
+static double LinearToSrgb(double v)
+{
+    return v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
+}
+
+static Oklab ToOklab(COLORREF c)
+{
+    const double r = SrgbToLinear(GetRValue(c)), g = SrgbToLinear(GetGValue(c)), b = SrgbToLinear(GetBValue(c));
+    const double l = std::cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const double m = std::cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const double s = std::cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return {0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s};
+}
+
+// returns false when the color is outside the sRGB gamut (out is then clipped)
+static bool FromOklab(const Oklab& c, COLORREF& out)
+{
+    const double l = std::pow(c.L + 0.3963377774 * c.a + 0.2158037573 * c.b, 3);
+    const double m = std::pow(c.L - 0.1055613458 * c.a - 0.0638541728 * c.b, 3);
+    const double s = std::pow(c.L - 0.0894841775 * c.a - 1.2914855480 * c.b, 3);
+    const double rgb[3] = {4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s};
+    constexpr double eps = 1e-4;
+    bool inGamut = true;
+    int v[3];
+    for (int i = 0; i < 3; ++i)
+    {
+        inGamut = inGamut && rgb[i] >= -eps && rgb[i] <= 1 + eps;
+        v[i] = static_cast<int>(std::lround(255 * LinearToSrgb((std::min)((std::max)(rgb[i], 0.0), 1.0))));
+    }
+    out = RGB(v[0], v[1], v[2]);
+    return inGamut;
+}
+
 COLORREF Adapt(COLORREF color)
 {
     if (!IsDarkPalette())
@@ -89,9 +142,34 @@ COLORREF Adapt(COLORREF color)
         return color;
     }
 
-    // the colors are light, make them dark but keep the hue
-    constexpr int percentage = 40;
-    return RGB(GetRValue(color) * percentage / 100, GetGValue(color) * percentage / 100, GetBValue(color) * percentage / 100);
+    const auto cached = s_adapted.find(color);
+    if (cached != s_adapted.end())
+    {
+        return cached->second;
+    }
+
+    // The colors are light pastels: keep the hue, put the lightness in a dark band (the same for every hue,
+    // unlike a RGB factor) and tone the chroma down. Values to be tuned on screen.
+    constexpr double lightnessMin = 0.32, lightnessSpan = 0.10, chromaFactor = 0.7, chromaMax = 0.09;
+    const Oklab src = ToOklab(color);
+    const double chroma = (std::min)(std::sqrt(src.a * src.a + src.b * src.b) * chromaFactor, chromaMax);
+    const double hue = std::atan2(src.b, src.a);
+    const double lightness = lightnessMin + lightnessSpan * (std::min)((std::max)(src.L, 0.0), 1.0);
+    auto at = [&](double c) { return Oklab{lightness, c * std::cos(hue), c * std::sin(hue)}; };
+
+    // reduce the chroma (never clip RGB) until the color is in gamut
+    COLORREF result = 0;
+    if (!FromOklab(at(chroma), result))
+    {
+        double lo = 0, hi = chroma;
+        for (int i = 0; i < 12; ++i)
+        {
+            const double mid = (lo + hi) / 2;
+            (FromOklab(at(mid), result) ? lo : hi) = mid;
+        }
+        FromOklab(at(lo), result);
+    }
+    return s_adapted[color] = result;
 }
 
 COLORREF TextOn(COLORREF background)

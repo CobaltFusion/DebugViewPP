@@ -1172,6 +1172,15 @@ TEST(DebugViewPlusPlusTest, DarkThemeColors)
     EXPECT_GT(GetRValue(adapted), GetBValue(adapted)); // the hue is kept
     EXPECT_GT(brightness(Colors::TextOn(adapted)), 160);
 
+    // the pastels of every hue end up in the same dark band, with light text
+    for (int i = 0; i < 50; ++i)
+    {
+        const COLORREF dark = Colors::Adapt(GetRandomProcessColor());
+        EXPECT_GT(brightness(dark), 25) << i;
+        EXPECT_LT(brightness(dark), 90) << i;
+        EXPECT_GT(brightness(Colors::TextOn(dark)), 160) << i;
+    }
+
     // the text color contrasts with the background, also for the colors that are not adapted (colors of filters)
     EXPECT_EQ((Colors::TextOn(RGB(255, 255, 200))), (RGB(0, 0, 0)));
     EXPECT_GT((brightness(Colors::TextOn(RGB(20, 20, 20)))), 200);
