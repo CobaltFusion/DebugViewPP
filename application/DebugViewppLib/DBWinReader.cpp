@@ -9,6 +9,7 @@
 #include "DebugViewppLib/ProcessInfo.h"
 #include "DebugViewppLib/LineBuffer.h"
 #include "CobaltFusion/stringbuilder.h"
+#include "CobaltFusion/Str.h"
 
 namespace fusion {
 namespace debugviewpp {
@@ -96,12 +97,33 @@ HANDLE DBWinReader::GetHandle() const
 
 // by forcing Notify() to be not inlined, it will have a better change of being aligned correctly
 // in the instruction cache. __declspec(noinline), however measurements do not show any differences
+void DBWinReader::PruneProcessCache()
+{
+    constexpr size_t maxEntries = 512;
+    if (m_processCache.size() < maxEntries)
+        return;
+
+    // drop the processes that have ended, their handles keep the pids from being reused
+    for (auto it = m_processCache.begin(); it != m_processCache.end();)
+    {
+        if (::WaitForSingleObject(it->second.handle.get(), 0) == WAIT_OBJECT_0)
+            it = m_processCache.erase(it);
+        else
+            ++it;
+    }
+}
+
 void DBWinReader::Notify()
 {
     static_assert(systemProcessNamesCount == Win32::fixedNumberOfSystemPids, "The size of the systemProcessNames array must be 'fixedNumberOfSystemPids' (5)");
     if (m_dbWinBuffer->processId < Win32::fixedNumberOfSystemPids)
     {
         Add(m_dbWinBuffer->processId, systemProcessNames[m_dbWinBuffer->processId], m_dbWinBuffer->data);
+    }
+    else if (const auto cached = m_processCache.find(m_dbWinBuffer->processId); cached != m_processCache.end())
+    {
+        // known sender: no handle goes with the line, LogSources::GetLines only needs it the first time it sees a pid
+        Add(m_dbWinBuffer->processId, cached->second.name, m_dbWinBuffer->data);
     }
     else
     {
@@ -125,6 +147,18 @@ void DBWinReader::Notify()
                 m_pCommandLines->Set(m_dbWinBuffer->processId, ProcessInfo::GetProcessCommandLine(handle));
             }
             Add(handle, m_dbWinBuffer->data);
+
+            // the line owns 'handle', keep a second one for the next messages of this process
+            Win32::Handle cacheHandle(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, m_dbWinBuffer->processId));
+            if (cacheHandle)
+            {
+                auto name = Str(ProcessInfo::GetProcessName(cacheHandle.get())).str();
+                if (!name.empty())
+                {
+                    PruneProcessCache();
+                    m_processCache.emplace(m_dbWinBuffer->processId, ProcessEntry{std::move(cacheHandle), std::move(name)});
+                }
+            }
         }
         else
         {

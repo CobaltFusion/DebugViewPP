@@ -7,6 +7,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <string>
+#include <unordered_map>
 #include "Win32/Win32Lib.h"
 #include "LogSource.h"
 
@@ -53,6 +55,16 @@ private:
     ProcessCommandLines* m_pCommandLines;
     std::atomic<long long> m_delayMs{0};
     PTP_TIMER m_delayTimer = nullptr;
+
+    // OpenProcess costs about 12 us, so a sender is looked up here after its first message. The entry holds a handle:
+    // the pid can not be reused by another process as long as it exists. Only used on the listening thread (Notify).
+    struct ProcessEntry
+    {
+        Win32::Handle handle;
+        std::string name;
+    };
+    void PruneProcessCache();
+    std::unordered_map<DWORD, ProcessEntry> m_processCache;
 };
 
 } // namespace debugviewpp
