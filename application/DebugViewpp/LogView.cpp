@@ -206,6 +206,7 @@ BEGIN_MSG_MAP2(CLogView)
     MSG_WM_TIMER(OnTimer)
     MSG_WM_SIZE(OnSize)
     MSG_WM_ERASEBKGND(OnEraseBkgnd)
+    MSG_WM_SHOWWINDOW(OnShowWindow)
     MSG_WM_KEYDOWN(OnKeyDown)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(NM_CLICK, OnClick)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(NM_DBLCLK, OnDblClick)
@@ -710,10 +711,12 @@ void CLogView::OnLButtonDown(UINT flags, CPoint point)
 }
 
 // The double buffer swallows WM_ERASEBKGND (nothing is drawn until the next WM_PAINT). When the window is restored from the taskbar the
-// system erases every window at once but the list paints later, so its area stays white in between. In the dark theme fill it at once.
+// system erases every window at once but the list paints later, so its area stays white in between: in the dark theme it is filled at once,
+// but only until the first paint. Filling at every erase shows the dark background on the screen before each repaint, and the lines
+// disappear for a moment (measured: a blank list for 1 or 2 frames when the autoscroll is switched on again).
 BOOL CLogView::OnEraseBkgnd(CDCHandle dc)
 {
-    if (!ThemeManager::Get().IsDark())
+    if (!m_darkFillPending || !ThemeManager::Get().IsDark())
     {
         SetMsgHandled(FALSE); // MSG_WM_ERASEBKGND sets it to TRUE before the call
         return FALSE;
@@ -723,6 +726,16 @@ BOOL CLogView::OnEraseBkgnd(CDCHandle dc)
     dc.GetClipBox(&clip);
     dc.FillSolidRect(&clip, Colors::WindowBackground());
     return TRUE;
+}
+
+// The surface of the list has no content again when the window is restored (the children are told by SW_PARENTOPENING).
+void CLogView::OnShowWindow(BOOL show, UINT status)
+{
+    SetMsgHandled(FALSE); // MSG_WM_SHOWWINDOW sets it to TRUE before the call
+    if (show && status == SW_PARENTOPENING)
+    {
+        m_darkFillPending = true;
+    }
 }
 
 // The area a list gains when it grows is shown white until the list paints it, which is after the window that holds it was shown
@@ -1888,6 +1901,7 @@ LRESULT CLogView::DoPaint(CDCHandle dc)
 {
     m_subItemX.clear();
     m_paintFirstColumnWidth = m_paintSubItemCount = m_paintBitmapMargin = -1;
+    m_darkFillPending = false; // the surface has content now
     RECT rect;
     dc.GetClipBox(&rect);
     dc.FillSolidRect(&rect, Colors::WindowBackground());

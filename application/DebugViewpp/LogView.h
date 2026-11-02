@@ -352,6 +352,8 @@ private:
     void OnMouseMove(UINT flags, CPoint point);
     void OnSize(UINT type, CSize size);
     BOOL OnEraseBkgnd(CDCHandle dc);
+    void OnShowWindow(BOOL show, UINT status);
+    bool m_darkFillPending = true; // the surface of the list has no content yet (first display, restore of the window): see OnEraseBkgnd
     CSize m_clientSize; // the client size at the last WM_SIZE, to know the area a resize adds
     void OnLButtonUp(UINT nFlags, CPoint point);
     void OnTimer(UINT_PTR nIDEvent);
