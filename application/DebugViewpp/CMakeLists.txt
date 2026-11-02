@@ -62,6 +62,20 @@ PRIVATE
 
 install(TARGETS Debugviewpp DESTINATION bin)
 
+# Optional application icon (not embedded, see ToolbarIconNames.h kApplicationIconName): copied next to the exe when the file exists,
+# the application falls back to its embedded icon otherwise. Decided when CMake configures: re-run it after adding or removing the file.
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/res/IDR_MAINFRAME.ico)
+  add_custom_command(
+    TARGET Debugviewpp
+    POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:Debugviewpp>/res
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${CMAKE_CURRENT_SOURCE_DIR}/res/IDR_MAINFRAME.ico
+            $<TARGET_FILE_DIR:Debugviewpp>/res/IDR_MAINFRAME.ico
+  )
+  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/res/IDR_MAINFRAME.ico DESTINATION bin/res)
+endif()
+
 target_include_directories(Debugviewpp PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
 )

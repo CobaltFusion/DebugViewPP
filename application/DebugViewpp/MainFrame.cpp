@@ -828,8 +828,9 @@ LRESULT CMainFrame::OnSysCommand(UINT nCommand, CPoint /*unused*/)
             m_notifyIconData.uID = 1;
             m_notifyIconData.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
             m_notifyIconData.uCallbackMessage = WM_SYSTEMTRAYICON;
-            m_notifyIconData.hIcon =
-                AtlLoadIconImage(IDR_MAINFRAME, LR_DEFAULTCOLOR, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+            m_notifyIconData.hIcon = m_appIconSmall != nullptr
+                ? m_appIconSmall
+                : AtlLoadIconImage(IDR_MAINFRAME, LR_DEFAULTCOLOR, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
             CString sWindowText;
             GetWindowText(sWindowText);
             _tcscpy_s(m_notifyIconData.szTip, sWindowText);
@@ -1475,10 +1476,12 @@ bool CMainFrame::ApplyIconSet(const std::wstring& name)
             return false;
         // Jeu double (dark/light) : variante du mode courant ; sans variante (ou en High Contrast) = icones embarquees.
         const ThemeKind kind = ThemeManager::Get().Kind();
-        if (!BuildIcons(ToolbarIconSet::ResolveVariantDir(*setDir, kind)))
+        const auto iconDir = ToolbarIconSet::ResolveVariantDir(*setDir, kind);
+        if (!BuildIcons(iconDir))
             return false;
         m_appliedIconSet = name;
         m_iconSetKind = kind;
+        ApplyApplicationIcon(iconDir);
         return true;
     }
     catch (...)
@@ -1491,6 +1494,67 @@ void CMainFrame::ApplyDefaultIconSet()
 {
     BuildIcons(std::nullopt);
     m_appliedIconSet.clear();
+    ApplyApplicationIcon(std::nullopt);
+}
+
+// The application icon (window, taskbar, Alt+Tab, tray): IDR_MAINFRAME.ico of the icon set in place, else of the res directory next to
+// the exe (then of the user profile), else the embedded icon. A missing or unreadable file is not an error.
+void CMainFrame::ApplyApplicationIcon(const std::optional<std::filesystem::path>& iconDir)
+{
+    try
+    {
+        const UINT dpi = Win32::GetDpiForWindow(*this);
+        std::optional<std::filesystem::path> file;
+        if (iconDir)
+            file = ToolbarIconSet::ResolveIcon(*iconDir, kApplicationIconName);
+        for (const auto& root : GetIconSetRoots())
+        {
+            if (!file)
+                file = ToolbarIconSet::ResolveIcon(root, kApplicationIconName);
+        }
+        auto load = [&](int size) -> HICON {
+            HICON icon = nullptr;
+            if (file)
+                icon = static_cast<HICON>(LoadImageW(nullptr, file->c_str(), IMAGE_ICON, size, size, LR_LOADFROMFILE));
+            if (icon == nullptr)
+                icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDR_MAINFRAME), IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
+            return icon;
+        };
+        // 32 and 16 pixels at 96 DPI (SM_CXICON, SM_CXSMICON), scaled to the DPI of the window
+        HICON bigIcon = load(MulDiv(32, static_cast<int>(dpi), 96));
+        HICON smallIcon = load(MulDiv(16, static_cast<int>(dpi), 96));
+        if (bigIcon == nullptr || smallIcon == nullptr)
+        {
+            if (bigIcon != nullptr)
+                DestroyIcon(bigIcon);
+            if (smallIcon != nullptr)
+                DestroyIcon(smallIcon);
+            return;
+        }
+        SetIcon(bigIcon, TRUE);
+        SetIcon(smallIcon, FALSE);
+        if (m_notifyIconData.cbSize != 0u)
+        {
+            m_notifyIconData.hIcon = smallIcon;
+            Shell_NotifyIcon(NIM_MODIFY, &m_notifyIconData);
+        }
+        DestroyApplicationIcons(); // the window and the tray use the new ones now
+        m_appIconBig = bigIcon;
+        m_appIconSmall = smallIcon;
+    }
+    catch (...)
+    {
+    }
+}
+
+void CMainFrame::DestroyApplicationIcons()
+{
+    if (m_appIconBig != nullptr)
+        DestroyIcon(m_appIconBig);
+    if (m_appIconSmall != nullptr)
+        DestroyIcon(m_appIconSmall);
+    m_appIconBig = nullptr;
+    m_appIconSmall = nullptr;
 }
 
 // The DPI changed: same set, same variant, new size. A set that cannot be loaded anymore gives way to the built-in icons.
@@ -1545,6 +1609,7 @@ void CMainFrame::DestroyIconSetImages()
         m_builtinImages = nullptr;
     }
     DestroyMenuBitmaps();
+    DestroyApplicationIcons();
 }
 // Rebuilds the "Icon Set" submenu each time it opens. Always lets the message through: CUpdateUI and the command bar
 // rely on it to refresh the checks and grays of every other menu.
@@ -1646,6 +1711,7 @@ void CMainFrame::OnIconSetAddArchive(UINT /*uNotifyCode*/, int /*nID*/, CWindow 
             job->expected.push_back(command.name);
         for (const auto& command : GetMenuIconCommands())
             job->optional.push_back(command.name);
+        job->optional.push_back(kApplicationIconName);
         job->hwnd = m_hWnd;
         m_importJob = job;
         m_importing = true;

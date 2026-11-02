@@ -861,6 +861,10 @@ private:
     void SaveIconSetSetting();
     bool ApplyIconSet(const std::wstring& name);
     void ApplyDefaultIconSet();
+    void ApplyApplicationIcon(const std::optional<std::filesystem::path>& iconDir);
+    void DestroyApplicationIcons();
+    HICON m_appIconBig = nullptr;   // icones de l'application en place (fenetre, barre des taches, zone de notification), detruites au remplacement
+    HICON m_appIconSmall = nullptr;
     bool BuildIcons(const std::optional<std::filesystem::path>& iconDir);
     int IconPixelSize() const;
     void FitToolbarBand();

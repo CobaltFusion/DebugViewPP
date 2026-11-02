@@ -112,6 +112,10 @@ inline const std::vector<IconCommand>& GetMenuIconCommands()
 
 #undef DV_ICON_COMMAND
 
+// The application icon (window, taskbar, tray): not a command, optional in an icon set and in the res directory next to the exe
+// (then in the one of the user profile). Without a file the embedded icon is used.
+inline constexpr const wchar_t* kApplicationIconName = L"IDR_MAINFRAME";
+
 // nullptr when the command has no icon file.
 inline const wchar_t* IconNameForCommand(UINT id)
 {
