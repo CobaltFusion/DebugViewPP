@@ -266,6 +266,8 @@ public:
     DECLARE_WND_SUPERCLASS(nullptr, CListViewCtrl::GetWndClassName())
 
     LRESULT DoPaint(CDCHandle dc);
+    // The window was restored or shown again: its surface has no content until the next paint, see OnEraseBkgnd.
+    void ArmDarkFill();
 
     std::wstring GetName() const;
     void SetName(const std::wstring& name);
@@ -352,7 +354,6 @@ private:
     void OnMouseMove(UINT flags, CPoint point);
     void OnSize(UINT type, CSize size);
     BOOL OnEraseBkgnd(CDCHandle dc);
-    void OnShowWindow(BOOL show, UINT status);
     bool m_darkFillPending = true; // the surface of the list has no content yet (first display, restore of the window): see OnEraseBkgnd
     CSize m_clientSize; // the client size at the last WM_SIZE, to know the area a resize adds
     void OnLButtonUp(UINT nFlags, CPoint point);

@@ -205,6 +205,8 @@ BEGIN_MSG_MAP2(CMainFrame)
     MSG_WM_MOUSEWHEEL(OnMouseWheel)
     MSG_WM_CONTEXTMENU(OnContextMenu)
     MSG_WM_SYSCOMMAND(OnSysCommand)
+    MSG_WM_SIZE(OnSize)
+    MSG_WM_SHOWWINDOW(OnShowWindow)
     MESSAGE_HANDLER_EX(WM_SYSTEMTRAYICON, OnSystemTrayIcon)
     COMMAND_ID_HANDLER_EX(SC_RESTORE, OnScRestore)
     COMMAND_ID_HANDLER_EX(SC_CLOSE, OnScClose)
@@ -841,12 +843,47 @@ LRESULT CMainFrame::OnSysCommand(UINT nCommand, CPoint /*unused*/)
         }
         ShowWindow(SW_HIDE);
         return 0;
+    case SC_RESTORE:
+        ArmViewsDarkFill();
+        break;
     default:
         break;
     }
 
     SetMsgHandled(win32::False);
     return 0;
+}
+
+// A window restored from the taskbar (or shown again from the notification area) has no content on its surface until it is painted.
+void CMainFrame::OnSize(UINT type, CSize /*size*/)
+{
+    SetMsgHandled(win32::False); // the base class lays the window out
+    if (type == SIZE_MINIMIZED)
+    {
+        m_wasMinimized = true;
+    }
+    else if (m_wasMinimized)
+    {
+        m_wasMinimized = false;
+        ArmViewsDarkFill();
+    }
+}
+
+void CMainFrame::OnShowWindow(BOOL show, UINT status)
+{
+    SetMsgHandled(win32::False);
+    if (show && status == 0)
+    {
+        ArmViewsDarkFill();
+    }
+}
+
+void CMainFrame::ArmViewsDarkFill()
+{
+    for (int i = 0; i < GetViewCount(); ++i)
+    {
+        GetView(i).ArmDarkFill();
+    }
 }
 
 LRESULT CMainFrame::OnSystemTrayIcon(UINT /*unused*/, WPARAM /*unused*/, LPARAM lParam)

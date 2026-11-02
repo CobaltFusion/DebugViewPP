@@ -818,6 +818,10 @@ private:
 
     void OnContextMenu(HWND /*hWnd*/, CPoint pt);
     LRESULT OnSysCommand(UINT nCommand, CPoint /*unused*/);
+    void OnSize(UINT type, CSize size);
+    void OnShowWindow(BOOL show, UINT status);
+    void ArmViewsDarkFill(); // the views have no content after a restore: see CLogView::OnEraseBkgnd
+    bool m_wasMinimized = false;
     LRESULT OnSystemTrayIcon(UINT /*unused*/, WPARAM wParam, LPARAM lParam);
     LRESULT OnScRestore(UINT /*unused*/, INT /*unused*/, HWND /*unused*/);
     LRESULT OnScClose(UINT /*unused*/, INT /*unused*/, HWND /*unused*/);

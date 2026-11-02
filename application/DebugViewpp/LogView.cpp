@@ -206,7 +206,6 @@ BEGIN_MSG_MAP2(CLogView)
     MSG_WM_TIMER(OnTimer)
     MSG_WM_SIZE(OnSize)
     MSG_WM_ERASEBKGND(OnEraseBkgnd)
-    MSG_WM_SHOWWINDOW(OnShowWindow)
     MSG_WM_KEYDOWN(OnKeyDown)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(NM_CLICK, OnClick)
     REFLECTED_NOTIFY_CODE_HANDLER_EX(NM_DBLCLK, OnDblClick)
@@ -728,14 +727,11 @@ BOOL CLogView::OnEraseBkgnd(CDCHandle dc)
     return TRUE;
 }
 
-// The surface of the list has no content again when the window is restored (the children are told by SW_PARENTOPENING).
-void CLogView::OnShowWindow(BOOL show, UINT status)
+// The surface of the list has no content again when the window is restored or shown again: the main frame tells the views
+// (a child window is not told by WM_SHOWWINDOW when its parent is restored from the taskbar, measured).
+void CLogView::ArmDarkFill()
 {
-    SetMsgHandled(FALSE); // MSG_WM_SHOWWINDOW sets it to TRUE before the call
-    if (show && status == SW_PARENTOPENING)
-    {
-        m_darkFillPending = true;
-    }
+    m_darkFillPending = true;
 }
 
 // The area a list gains when it grows is shown white until the list paints it, which is after the window that holds it was shown
@@ -1901,9 +1897,9 @@ LRESULT CLogView::DoPaint(CDCHandle dc)
 {
     m_subItemX.clear();
     m_paintFirstColumnWidth = m_paintSubItemCount = m_paintBitmapMargin = -1;
-    m_darkFillPending = false; // the surface has content now
     RECT rect;
     dc.GetClipBox(&rect);
+    m_darkFillPending = false; // the surface has content now
     dc.FillSolidRect(&rect, Colors::WindowBackground());
     DefWindowProc(WM_PAINT, reinterpret_cast<WPARAM>(dc.m_hDC), 0);
     return CDRF_SKIPPOSTPAINT;
