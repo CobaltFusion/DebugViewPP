@@ -215,6 +215,15 @@ Le spec voisin (`2026-09-17-quickfilter-ux-enhancements-design.md`) pose « No n
 - **Conséquences** : durée du premier configure (compilation de zlib, liblzma et libarchive, à mesurer), taille de l'exécutable, licences, surface d'attaque des lecteurs d'archives.
 - **Repli.** Couper la partie B (importeur, boîte de nom, item « Add from archive… », `vcpkg.json`, changements de CI) ne touche pas la partie A.
 
+## Icône principale de l'application (ajout du 2026-11-03)
+
+- **Nom.** `IDR_MAINFRAME.ico`, constante `kApplicationIconName` (`ToolbarIconNames.h`). Ce n'est pas une commande : elle reste hors des tables `GetIconCommands()` et `GetMenuIconCommands()`. Elle est facultative dans un jeu (à la racine ou dans `dark` / `light` d'un jeu double) et passée à l'importeur dans `optionalNames` : une archive sans elle donne un jeu valide.
+- **Ordre de résolution** (`CMainFrame::ApplyApplicationIcon`) : l'icône du jeu choisi, puis `IDR_MAINFRAME.ico` à la racine du dossier `res` à côté de l'exécutable (racine locale avant celle du profil), puis l'icône embarquée. Un fichier absent, un dossier du même nom ou un ICO illisible fait passer au niveau suivant sans message.
+- **Où elle s'applique.** Fenêtre (grande et petite icône, tailles prises au DPI de la fenêtre), barre des tâches, Alt+Tab, zone de notification (`NIM_MODIFY` si elle existe) et boîte « À propos » (`STM_SETICON` à partir de l'icône de la fenêtre). « Default (built-in) » rétablit l'icône embarquée ; un changement de thème ou de DPI recharge l'icône.
+- **Icône embarquée.** Depuis le 2026-10-28, `res\DebugView++.ico` est la nouvelle icône (l'ancienne reste dans l'historique git) : les raccourcis, l'Explorateur et la barre des tâches avant chargement lisent l'icône embarquée, qu'un jeu ne peut pas remplacer.
+- **Livraison.** `application\DebugViewpp\res\IDR_MAINFRAME.ico` est copié à côté de l'exécutable par une étape post-build CMake (si le fichier existe à la configuration) et installé dans `bin/res`. L'installeur WiX (`companions\DebugViewppSetup\Product.wxs`) ne l'installe pas : décision en suspens.
+- **Limite.** La boîte « À propos » reçoit l'icône de la fenêtre sans copie : si le jeu change pendant que cette boîte modale est ouverte, son icône reste vide.
+
 ## Limites acceptées
 
 - L'énumération des dossiers (ouverture du menu) et le chargement des icônes (démarrage) se font sur le thread UI. Un support lent ou un partage réseau déconnecté peut figer brièvement le démarrage ou l'ouverture du menu.
