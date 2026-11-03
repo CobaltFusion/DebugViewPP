@@ -1,5 +1,30 @@
 # DebugView++ — Notes de version
 
+## v1.31.9.25 — 2026-11-03
+
+### Nouvelle icône de l'application
+
+- L'application a une nouvelle icône à plat (insecte bleu aux marques ambre) à la place de l'ancienne icône ronde cyan : fenêtre, barre des tâches, raccourcis, Alt+Tab, zone de notification et boîte **À propos** (About).
+- Un jeu d'icônes (et le dossier `res` à côté de `Debugviewpp.exe`, ou `%LOCALAPPDATA%\DebugView++\res\`) peut fournir sa propre icône d'application sous la forme d'un fichier facultatif **`IDR_MAINFRAME.ico`** (16 à 256 px). Ordre d'utilisation : le jeu d'icônes en place, puis `res\IDR_MAINFRAME.ico`, puis l'icône embarquée ; un fichier absent ou illisible est ignoré sans message.
+- L'icône suit le thème (dossiers `dark` / `light` d'un jeu), l'échelle d'affichage et **Default (built-in)** sans redémarrage, y compris quand la fenêtre est cachée dans la zone de notification. L'import d'une archive ZIP/7z prend `IDR_MAINFRAME.ico` s'il est présent et ne le signale jamais comme manquant.
+
+### Thème sombre
+
+- Les couleurs pastel (couleurs de processus, surlignages) sont adaptées dans l'espace colorimétrique Oklab : même teinte, luminosité dans une seule bande sombre, chroma adoucie, pour que le texte reste lisible sur toutes les couleurs.
+- La liste déroulante de chaque liste modifiable (combo box) prend les couleurs du thème, avec une animation de déroulement ; les champs **Find** et **Filter** gardent un historique (30 entrées, suggestions à la frappe, liste redimensionnable par son bord bas). Le réglage système de l'animation est rétabli après une sortie anormale.
+- Les cases à cocher, les flèches de liste et l'éditeur de texte de la grille de propriétés, les info-bulles, les messages d'exception et la poignée de redimensionnement des boîtes redimensionnables sont sombres ; l'onglet **+** est dessiné par deux barres centrées.
+- Les boîtes **Ouvrir/Enregistrer** ne clignotent plus en blanc avant de devenir sombres.
+
+### Correctifs
+
+- **Correctif** : la restauration de la fenêtre depuis la barre des tâches ne montre plus de flash blanc, et la liste des messages n'affiche plus de zone vide quand la fenêtre est restaurée ou que le défilement automatique est réactivé (thème sombre).
+- **Correctif** : au démarrage, l'animation d'ouverture du système est de nouveau jouée (la fenêtre n'est plus occultée), et la liste est créée avec les couleurs sombres.
+- **Correctif** : le DPI est enregistré avec les largeurs de colonnes et la taille de « What's New », et les largeurs sont mises à l'échelle quand la fenêtre s'ouvre à une autre échelle.
+- **Correctif** : l'info-bulle de la colonne Message ne s'affiche que pour un texte coupé par la colonne ou contenant un saut de ligne, et suit l'échelle de l'écran.
+- **Changement** : le texte du filtre rapide n'est plus enregistré ni restauré d'une exécution à l'autre (l'historique du champ l'est).
+- **Performance** : la capture par `OutputDebugString` n'ouvre plus le processus émetteur à chaque message (150 000 messages : environ 2 s avant, environ 0,2 s maintenant), et la liste est dessinée avec moins de messages et d'appels GDI (environ 460 à environ 310 µs par ligne dessinée).
+- **Build** : la compilation ferme un DebugView++ en cours par `WM_CLOSE` (réglages enregistrés) au lieu de le tuer, attend environ 15 s et s'arrête en erreur s'il tourne encore.
+
 ## v1.31.9.0 — 2026-10-19
 
 ### Jeux d'icônes clair/sombre

@@ -1,5 +1,30 @@
 # DebugView++ — Release Notes
 
+## v1.31.9.25 — 2026-11-03
+
+### New application icon
+
+- The application has a new flat icon (blue insect with amber marks) in place of the former round cyan one: window, taskbar, shortcuts, Alt+Tab, notification area and the **About** box.
+- An icon set (and the `res` folder next to `Debugviewpp.exe`, or `%LOCALAPPDATA%\DebugView++\res\`) can provide its own application icon as an optional **`IDR_MAINFRAME.ico`** (16 to 256 px). Order of use: the icon set in place, then `res\IDR_MAINFRAME.ico`, then the embedded icon; a missing or unreadable file is skipped without a message.
+- The icon follows the theme (`dark` / `light` folders of a set), the display scaling and **Default (built-in)** without a restart, also while the window is hidden in the notification area. Importing a ZIP/7z archive takes `IDR_MAINFRAME.ico` when present and never reports it as missing.
+
+### Dark theme
+
+- The pastel colors (process colors, highlights) are adapted in the Oklab color space: same hue, lightness in one dark band, softer chroma, so the text stays readable on any color.
+- The drop-down list of every combo box has the theme colors, with a slide-down animation; the **Find** and **Filter** fields keep a history (30 entries, suggestions while typing, list resizable by its bottom edge). The system animation setting is restored after an abnormal exit.
+- The check boxes, drop-down arrows and text editor of the property grid, the tooltips, the exception messages and the size grip of resizable dialogs are dark; the **+** tab is drawn as two centered bars.
+- The **Open/Save** boxes no longer flash white before turning dark.
+
+### Fixes
+
+- **Fix**: restoring the window from the taskbar no longer flashes white, and the message list no longer shows a blank area when the window is restored or when auto-scroll is switched back on (dark theme).
+- **Fix**: at startup the system opening animation plays again (the window is no longer cloaked), and the list is created in the dark colors.
+- **Fix**: the DPI is saved with the column widths and the size of "What's New", and the widths are scaled when the window opens at another scaling.
+- **Fix**: the tooltip of the Message column only shows for a text cut by the column or containing a line break, and follows the monitor scaling.
+- **Change**: the text of the quick filter is no longer saved and restored between runs (the history of the field is).
+- **Performance**: capturing with `OutputDebugString` no longer opens the sending process for every message (150 000 messages: about 2 s before, about 0.2 s now), and the list is painted with fewer messages and GDI calls (about 460 to about 310 µs per drawn line).
+- **Build**: the build closes a running DebugView++ with `WM_CLOSE` (settings saved) instead of killing it, waits about 15 s and stops with an error if it is still running.
+
 ## v1.31.9.0 — 2026-10-19
 
 ### Light/dark icon sets
