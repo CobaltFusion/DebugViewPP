@@ -23,6 +23,19 @@ BOOL CAboutDlg::OnInitDialog(CWindow /*wndFocus*/, LPARAM /*lInitParam*/)
     std::array<int, 4> version = {VERSION};
     SetDlgItemText(IDC_VERSION, WStr(wstringbuilder() << L"DebugView++ V" << version[0] << L"." << version[1] << L"." << version[2] << L"." << version[3]));
     SetDlgItemText(IDC_DATE, _T(__DATE__));
+    // The icon of the frame is the application icon in place (icon set, res directory or embedded); the static of the .rc only
+    // shows the embedded one. shortcut: not copied, so an icon set changed while this modal box is open leaves it blank.
+    if (const auto icon = reinterpret_cast<HICON>(GetParent().SendMessage(WM_GETICON, ICON_BIG, 0)))
+    {
+        for (CWindow child = GetWindow(GW_CHILD); child.IsWindow(); child = child.GetWindow(GW_HWNDNEXT))
+        {
+            if ((child.GetStyle() & SS_TYPEMASK) == SS_ICON)
+            {
+                child.SendMessage(STM_SETICON, reinterpret_cast<WPARAM>(icon), 0);
+                break;
+            }
+        }
+    }
     return TRUE;
 }
 

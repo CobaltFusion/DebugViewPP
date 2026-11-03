@@ -3121,6 +3121,16 @@ TEST(ToolbarIconSetTest, ResolveIcon_FileOnly)
     EXPECT_TRUE(!ToolbarIconSet::ResolveIcon(set, L"ID_VIEW_COPY").has_value());
 }
 
+TEST(ToolbarIconSetTest, ResolveIcon_ApplicationIconIsOptional)
+{
+    TempDir a;
+    auto withIcon = a.Dir(L"with");
+    std::ofstream(withIcon / (std::wstring(kApplicationIconName) + L".ico")).put('x');
+    EXPECT_TRUE(ToolbarIconSet::ResolveIcon(withIcon, kApplicationIconName).has_value());
+    EXPECT_TRUE(!ToolbarIconSet::ResolveIcon(a.Dir(L"without"), kApplicationIconName).has_value());
+    EXPECT_TRUE(IconNameForCommand(128) == nullptr); // IDR_MAINFRAME is not a command: it stays out of the tables
+}
+
 TEST(ToolbarIconSetTest, ValidateNewSetName_Results)
 {
     using ToolbarIconSet::NameCheck;
@@ -3675,6 +3685,26 @@ TEST_F(ImporterFixture, MissingOptionalIcons_AreNeverReported)
     EXPECT_TRUE(r.imported == 1u);
     EXPECT_TRUE(r.importedOptional == 0u);
     EXPECT_TRUE(r.missing.size() == 14u); // the 15 toolbar names only
+}
+
+TEST_F(ImporterFixture, ApplicationIcon_IsImportedAsOptionalAndItsAbsenceKeepsTheSetValid)
+{
+    const auto withIcon = work.path / L"with.zip";
+    auto entries = FullSet();
+    entries.push_back({std::wstring(kApplicationIconName) + L".ico", IcoBytes()});
+    WriteArchive(withIcon, false, entries);
+    const auto r = ImportArchive(withIcon, roots, L"WithAppIcon", Expected(), cancel, {kApplicationIconName});
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(r.importedOptional == 1u);
+    EXPECT_TRUE(r.missing.empty());
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / (std::wstring(kApplicationIconName) + L".ico")));
+
+    const auto without = work.path / L"without.zip";
+    WriteArchive(without, false, FullSet());
+    const auto r2 = ImportArchive(without, roots, L"NoAppIcon", Expected(), cancel, {kApplicationIconName});
+    ASSERT_TRUE(r2.ok) << WideToUtf8(r2.error);
+    EXPECT_TRUE(r2.importedOptional == 0u);
+    EXPECT_TRUE(r2.missing.empty());
 }
 } // namespace IconSetImporterTest
 
