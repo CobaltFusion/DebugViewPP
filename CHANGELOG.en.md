@@ -15,6 +15,12 @@
 - The check boxes, drop-down arrows and text editor of the property grid, the tooltips, the exception messages and the size grip of resizable dialogs are dark; the **+** tab is drawn as two centered bars.
 - The **Open/Save** boxes no longer flash white before turning dark.
 
+### Filters
+
+- The context menu of a line (**Process** column, and highlighted text of the **Message** column) has a **Clear filter** entry: **Include**, **Exclude** and **Clear filter** form a group above **Highlight**. It removes the enabled Include and Exclude filters of the view (the other filter types and the Quick Filter are kept) and is grayed out when there is none. **Undo** (Ctrl+Z) brings them back.
+- A right click in the empty area of the list (for example when the filters hide every line) opens a small menu with **Clear filter**, **Reset View** and **Clear View**.
+- The filters added from a context menu (Include, Exclude, Highlight, Track, Once, Token, Exclude line(s)) last as long as the application runs: they are no longer saved in the registry, and a restart starts without them. The filters of the **Filter** box are still saved.
+
 ### Fixes
 
 - **Fix**: restoring the window from the taskbar no longer flashes white, and the message list no longer shows a blank area when the window is restored or when auto-scroll is switched back on (dark theme).

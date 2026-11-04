@@ -214,9 +214,11 @@ BEGIN
         MENUITEM SEPARATOR
 //        MENUITEM "Rename Process",              ID_VIEW_PROCESS_RENAME
 //        MENUITEM SEPARATOR
-        MENUITEM "Highlight",                   ID_VIEW_PROCESS_HIGHLIGHT
         MENUITEM "Include",                     ID_VIEW_PROCESS_INCLUDE
         MENUITEM "Exclude",                     ID_VIEW_PROCESS_EXCLUDE
+        MENUITEM "Clear filter",                ID_VIEW_FILTER_CLEAR
+        MENUITEM SEPARATOR
+        MENUITEM "Highlight",                   ID_VIEW_PROCESS_HIGHLIGHT
         MENUITEM "Track",                       ID_VIEW_PROCESS_TRACK
         MENUITEM "Once",                        ID_VIEW_PROCESS_ONCE
         MENUITEM SEPARATOR
@@ -234,14 +236,27 @@ BEGIN
         MENUITEM "Next\tF3",                    ID_VIEW_FIND_NEXT
         MENUITEM "Previous\tShift+F3",          ID_VIEW_FIND_PREVIOUS
         MENUITEM SEPARATOR
-        MENUITEM "Highlight\tCtrl+H",           ID_VIEW_FILTER_HIGHLIGHT
         MENUITEM "Include\tCtrl+I",             ID_VIEW_FILTER_INCLUDE
         MENUITEM "Exclude\tCtrl+E",             ID_VIEW_FILTER_EXCLUDE
+        MENUITEM "Clear filter",                ID_VIEW_FILTER_CLEAR
+        MENUITEM SEPARATOR
+        MENUITEM "Highlight\tCtrl+H",           ID_VIEW_FILTER_HIGHLIGHT
         MENUITEM "Token\tCtrl+K",               ID_VIEW_FILTER_TOKEN
         MENUITEM SEPARATOR
         MENUITEM "Clear View\tCtrl+X",          ID_VIEW_CLEAR
         MENUITEM "Select &All\tCtrl+A",         ID_VIEW_SELECTALL
         MENUITEM "&Copy\tCtrl+C",               ID_VIEW_COPY
+    END
+END
+
+IDR_EMPTYLIST_CONTEXTMENU MENU
+BEGIN
+    POPUP "Empty List Context Menu"
+    BEGIN
+        MENUITEM "Clear filter",                ID_VIEW_FILTER_CLEAR
+        MENUITEM SEPARATOR
+        MENUITEM "Reset View",                  ID_VIEW_RESET
+        MENUITEM "Clear View\tCtrl+L",          ID_VIEW_CLEAR
     END
 END
 
@@ -739,6 +754,7 @@ BEGIN
     ID_VIEW_FILTER_TOKEN    "Add token filter\nToken"
     ID_VIEW_FILTER_TRACK    "Add track filter\nTrack"
     ID_VIEW_FILTER_ONCE     "Add once filter\nOnce"
+    ID_VIEW_FILTER_CLEAR    "Remove the include and exclude filters of this view\nClear filter"
 END
 
 STRINGTABLE

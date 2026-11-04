@@ -58,6 +58,11 @@ void SaveFilterSettings(const std::vector<Filter>& filters, CRegKey& reg)
     int i = 0;
     for (auto& filter : filters)
     {
+        if (filter.temporary)
+        {
+            continue;
+        }
+
         CRegKey regFilter;
         regFilter.Create(reg, WStr(wstringbuilder() << L"Filter" << i));
         regFilter.SetStringValue(L"", WStr(filter.text));
@@ -115,6 +120,29 @@ bool SameDefinition(const std::vector<Filter>& a, const std::vector<Filter>& b)
 bool SameDefinition(const LogFilter& a, const LogFilter& b)
 {
     return SameDefinition(a.messageFilters, b.messageFilters) && SameDefinition(a.processFilters, b.processFilters);
+}
+
+static bool IsActiveIncludeExclude(const Filter& filter)
+{
+    return filter.enable && (filter.filterType == FilterType::Include || filter.filterType == FilterType::Exclude);
+}
+
+bool HasActiveIncludeExclude(const LogFilter& filter)
+{
+    return std::any_of(filter.messageFilters.begin(), filter.messageFilters.end(), IsActiveIncludeExclude) ||
+           std::any_of(filter.processFilters.begin(), filter.processFilters.end(), IsActiveIncludeExclude);
+}
+
+std::size_t RemoveActiveIncludeExclude(LogFilter& filter)
+{
+    std::size_t removed = 0;
+    for (auto* filters : {&filter.messageFilters, &filter.processFilters})
+    {
+        const auto first = std::remove_if(filters->begin(), filters->end(), IsActiveIncludeExclude);
+        removed += static_cast<std::size_t>(filters->end() - first);
+        filters->erase(first, filters->end());
+    }
+    return removed;
 }
 
 bool IsIncluded(std::vector<Filter>& filters, std::string_view text, MatchColors& matchColors)

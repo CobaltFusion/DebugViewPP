@@ -1085,6 +1085,74 @@ TEST(DebugViewPlusPlusTest, FilterSameDefinition)
     EXPECT_TRUE((changed([](LogFilter& f) { std::swap(f.messageFilters[0], f.messageFilters[1]); }))); // the order can matter
 }
 
+TEST(DebugViewPlusPlusTest, ActiveIncludeExcludeIsDetectedAndRemoved)
+{
+    LogFilter empty;
+    EXPECT_TRUE(!HasActiveIncludeExclude(empty));
+    EXPECT_TRUE(RemoveActiveIncludeExclude(empty) == 0u);
+
+    // only the other types, or the disabled filters: nothing is active
+    LogFilter others;
+    others.messageFilters.push_back(Filter("a", MatchType::Simple, FilterType::Highlight));
+    others.messageFilters.push_back(Filter("b", MatchType::Simple, FilterType::Token));
+    others.processFilters.push_back(Filter("c.exe", MatchType::Simple, FilterType::Track));
+    others.processFilters.push_back(Filter("d.exe", MatchType::Simple, FilterType::Once));
+    others.messageFilters.push_back(Filter("off", MatchType::Simple, FilterType::Include, RGB(255, 255, 255), RGB(0, 0, 0), false));
+    others.processFilters.push_back(Filter("off.exe", MatchType::Simple, FilterType::Exclude, RGB(255, 255, 255), RGB(0, 0, 0), false));
+    EXPECT_TRUE(!HasActiveIncludeExclude(others));
+    LogFilter untouched = others;
+    EXPECT_TRUE(RemoveActiveIncludeExclude(untouched) == 0u);
+    EXPECT_TRUE((SameDefinition(others, untouched)));
+
+    // one active Include or Exclude in either list is enough
+    for (auto type : {FilterType::Include, FilterType::Exclude})
+    {
+        LogFilter inMessages = others;
+        inMessages.messageFilters.push_back(Filter("x", MatchType::Simple, type));
+        EXPECT_TRUE(HasActiveIncludeExclude(inMessages));
+        LogFilter inProcesses = others;
+        inProcesses.processFilters.push_back(Filter("x.exe", MatchType::Simple, type));
+        EXPECT_TRUE(HasActiveIncludeExclude(inProcesses));
+    }
+
+    // removal: both lists, the active Include and Exclude only, the rest keeps its order
+    LogFilter filter = others;
+    filter.messageFilters.insert(filter.messageFilters.begin() + 1, Filter("inc", MatchType::Simple, FilterType::Include));
+    filter.messageFilters.push_back(Filter("exc", MatchType::Regex, FilterType::Exclude));
+    filter.processFilters.insert(filter.processFilters.begin(), Filter("p.exe", MatchType::Simple, FilterType::Exclude));
+    EXPECT_TRUE(RemoveActiveIncludeExclude(filter) == 3u);
+    EXPECT_TRUE(!HasActiveIncludeExclude(filter));
+    EXPECT_TRUE((SameDefinition(others, filter)));
+}
+
+// the filters added from a context menu live with the view: they are not written in the registry, the others are, without a gap
+TEST(DebugViewPlusPlusTest, TemporaryFiltersAreNotSavedInTheRegistry)
+{
+    const wchar_t* path = L"Software\\DebugViewppTest-TemporaryFilters";
+    RegDeleteTreeW(HKEY_CURRENT_USER, path);
+    {
+        CRegKey reg;
+        ASSERT_TRUE(reg.Create(HKEY_CURRENT_USER, path) == ERROR_SUCCESS);
+
+        std::vector<Filter> filters;
+        filters.push_back(Filter("kept1", MatchType::Simple, FilterType::Include));
+        filters.push_back(Filter("menu", MatchType::Simple, FilterType::Exclude));
+        filters.push_back(Filter("kept2", MatchType::Simple, FilterType::Highlight, RGB(1, 2, 3)));
+        filters.push_back(Filter("menu2", MatchType::Simple, FilterType::Highlight));
+        filters[1].temporary = true;
+        filters[3].temporary = true;
+        SaveFilterSettings(filters, reg);
+
+        std::vector<Filter> loaded;
+        LoadFilterSettings(loaded, reg);
+        ASSERT_TRUE(loaded.size() == 2u);
+        EXPECT_TRUE(loaded[0].text == "kept1" && loaded[0].filterType == FilterType::Include);
+        EXPECT_TRUE(loaded[1].text == "kept2" && loaded[1].bgColor == RGB(1, 2, 3));
+        EXPECT_TRUE(!loaded[0].temporary && !loaded[1].temporary);
+    }
+    RegDeleteTreeW(HKEY_CURRENT_USER, path);
+}
+
 // #278: undo and redo of changes of the filters
 TEST(DebugViewPlusPlusTest, UndoRedoStackTest)
 {

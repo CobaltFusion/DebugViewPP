@@ -15,6 +15,12 @@
 - Les cases à cocher, les flèches de liste et l'éditeur de texte de la grille de propriétés, les info-bulles, les messages d'exception et la poignée de redimensionnement des boîtes redimensionnables sont sombres ; l'onglet **+** est dessiné par deux barres centrées.
 - Les boîtes **Ouvrir/Enregistrer** ne clignotent plus en blanc avant de devenir sombres.
 
+### Filtres
+
+- Le menu contextuel d'une ligne (colonne **Process**, et texte surligné de la colonne **Message**) a une entrée **Clear filter** : **Include**, **Exclude** et **Clear filter** forment un groupe au-dessus de **Highlight**. Elle retire les filtres Include et Exclude actifs de la vue (les autres types de filtre et le filtre rapide sont conservés) et est grisée quand il n'y en a pas. **Undo** (Ctrl+Z) les rétablit.
+- Un clic droit dans la zone vide de la liste (par exemple quand les filtres cachent toutes les lignes) ouvre un petit menu avec **Clear filter**, **Reset View** et **Clear View**.
+- Les filtres ajoutés depuis un menu contextuel (Include, Exclude, Highlight, Track, Once, Token, Exclude line(s)) durent le temps de l'exécution : ils ne sont plus enregistrés dans le registre et un redémarrage repart sans eux. Les filtres de la boîte **Filter** restent enregistrés.
+
 ### Correctifs
 
 - **Correctif** : la restauration de la fenêtre depuis la barre des tâches ne montre plus de flash blanc, et la liste des messages n'affiche plus de zone vide quand la fenêtre est restaurée ou que le défilement automatique est réactivé (thème sombre).

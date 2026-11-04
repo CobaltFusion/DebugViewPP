@@ -246,6 +246,7 @@ BEGIN_MSG_MAP2(CLogView)
     COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_TOKEN, OnViewFilterToken)
     COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_TRACK, OnViewFilterTrack)
     COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_ONCE, OnViewFilterOnce)
+    COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_CLEAR, OnViewFilterClear)
     COMMAND_ID_HANDLER_EX(ID_VIEW_BOOKMARK, OnViewBookmark)
     COMMAND_ID_HANDLER_EX(ID_VIEW_NEXT_BOOKMARK, OnViewNextBookmark)
     COMMAND_ID_HANDLER_EX(ID_VIEW_PREVIOUS_BOOKMARK, OnViewPreviousBookmark)
@@ -610,12 +611,17 @@ void CLogView::OnContextMenu(HWND /*hWnd*/, CPoint pt)
     }
     else
     {
-        return;
+        // the empty area of the list (no line to click, for example when the filters hide every line): still offers Clear filter
+        menuId = IDR_EMPTYLIST_CONTEXTMENU;
     }
 
     CMenu menuContext;
     menuContext.LoadMenu(menuId);
     CMenuHandle menuPopup(menuContext.GetSubMenu(0));
+    if (!HasActiveIncludeExclude(m_filter))
+    {
+        menuPopup.EnableMenuItem(ID_VIEW_FILTER_CLEAR, MF_BYCOMMAND | MF_GRAYED); // fails without effect in the menus that do not have the entry
+    }
     ClientToScreen(&pt);
     m_mainFrame.ApplyMenuIcons(menuPopup);
     menuPopup.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, m_mainFrame);
@@ -1621,7 +1627,7 @@ void CLogView::OnViewExcludeLines(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*w
     }
     for (int i = 0; i < size; ++i)
     {
-        m_filter.messageFilters.emplace_back(messages[i], MatchType::Simple, FilterType::Exclude, RGB(255, 255, 255), RGB(0, 0, 0));
+        m_filter.messageFilters.emplace_back(messages[i], MatchType::Simple, FilterType::Exclude, RGB(255, 255, 255), RGB(0, 0, 0)).temporary = true;
     }
     ApplyFilters();
 }
@@ -1728,7 +1734,7 @@ void CLogView::AddProcessFilter(FilterType::type filterType, COLORREF bgColor, C
     }
     for (auto& name : names)
     {
-        m_filter.processFilters.emplace_back(Str(name), MatchType::Simple, filterType, bgColor, fgColor);
+        m_filter.processFilters.emplace_back(Str(name), MatchType::Simple, filterType, bgColor, fgColor).temporary = true;
     }
 
     ApplyFilters();
@@ -1785,7 +1791,7 @@ void CLogView::AddMessageFilter(FilterType::type filterType, COLORREF bgColor, C
     }
 
     RememberFilters();
-    m_filter.messageFilters.emplace_back(Str(m_highlightText), MatchType::Simple, filterType, bgColor, fgColor);
+    m_filter.messageFilters.emplace_back(Str(m_highlightText), MatchType::Simple, filterType, bgColor, fgColor).temporary = true;
     ApplyFilters();
 }
 
@@ -1817,6 +1823,19 @@ void CLogView::OnViewFilterTrack(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wn
 void CLogView::OnViewFilterOnce(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
     AddMessageFilter(FilterType::Once, GetRandomBackColor());
+}
+
+// Removes every enabled Include and Exclude filter of the view (not the quick filter, not the other types); Undo brings them back.
+void CLogView::OnViewFilterClear(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
+{
+    if (!HasActiveIncludeExclude(m_filter))
+    {
+        return;
+    }
+
+    RememberFilters();
+    RemoveActiveIncludeExclude(m_filter);
+    ApplyFilters();
 }
 
 bool CLogView::GetBookmark() const

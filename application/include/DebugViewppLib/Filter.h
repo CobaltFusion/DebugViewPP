@@ -34,6 +34,7 @@ struct Filter
     COLORREF fgColor;
     bool enable;
     bool matched;
+    bool temporary = false; // added from a context menu: lives with the view, is not saved in the registry
 };
 
 struct LogFilter
@@ -42,6 +43,7 @@ struct LogFilter
     std::vector<Filter> processFilters;
 };
 
+// the temporary filters are skipped, the others are numbered without a gap
 void SaveFilterSettings(const std::vector<Filter>& filters, CRegKey& reg);
 void LoadFilterSettings(std::vector<Filter>& filters, CRegKey& reg);
 
@@ -50,6 +52,11 @@ void LoadFilterSettings(std::vector<Filter>& filters, CRegKey& reg);
 bool SameDefinition(const Filter& a, const Filter& b);
 bool SameDefinition(const std::vector<Filter>& a, const std::vector<Filter>& b);
 bool SameDefinition(const LogFilter& a, const LogFilter& b);
+
+// true if an enabled Include or Exclude filter is in the message or the process filters (the other types and the disabled filters do not count).
+bool HasActiveIncludeExclude(const LogFilter& filter);
+// removes the enabled Include and Exclude filters of both lists and leaves the others as they are; returns how many were removed.
+std::size_t RemoveActiveIncludeExclude(LogFilter& filter);
 
 bool IsIncluded(std::vector<Filter>& filters, std::string_view text, MatchColors& matchColors);
 bool MatchFilterType(const std::vector<Filter>& filters, FilterType::type type, std::string_view text);
