@@ -201,7 +201,7 @@ void LogMessages(Settings settings)
                     std::cout << std::setw(5) << std::setfill('0') << linenumber << std::setfill(' ') << separator;
                 }
                 OutputDetails(settings, line);
-                std::cout << separator << line.message.c_str() << "\n";
+                std::cout << line.message.c_str() << "\n";
             }
             if (!settings.filename.empty())
             {
