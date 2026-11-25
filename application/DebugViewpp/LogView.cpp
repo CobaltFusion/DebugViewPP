@@ -18,6 +18,8 @@
 #include "RenameProcessDlg.h"
 #include "ThemeManager.h"
 #include "DarkModeCompatibility.h"
+#include "DarkMessageBox.h"
+#include "DebugViewppLib/ProcessInfo.h"
 //#include "VersionHelpers.h"  // IsWindows10OrGreater ??
 
 #include <uxtheme.h>
@@ -238,6 +240,7 @@ BEGIN_MSG_MAP2(CLogView)
     COMMAND_ID_HANDLER_EX(ID_VIEW_PROCESS_EXCLUDE, OnViewProcessExclude)
     COMMAND_ID_HANDLER_EX(ID_VIEW_PROCESS_TRACK, OnViewProcessTrack)
     COMMAND_ID_HANDLER_EX(ID_VIEW_PROCESS_ONCE, OnViewProcessOnce)
+    COMMAND_ID_HANDLER_EX(ID_VIEW_PROCESS_KILL, OnViewProcessKill)
     COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_HIGHLIGHT, OnViewFilterHighlight)
     COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_UNDO, OnViewFilterUndo)
     COMMAND_ID_HANDLER_EX(ID_VIEW_FILTER_REDO, OnViewFilterRedo)
@@ -1776,6 +1779,64 @@ void CLogView::OnViewProcessExclude(UINT /*uNotifyCode*/, int /*nID*/, CWindow /
 void CLogView::OnViewProcessTrack(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
 {
     AddProcessFilter(FilterType::Track, GetRandomBackColor());
+}
+
+void CLogView::OnViewProcessKill(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)
+{
+    // the processes of the selected lines, once each (pid and name: the pid alone could have been reused since the line was logged)
+    std::vector<std::pair<DWORD, std::wstring>> processes;
+    int item = -1;
+    while ((item = GetNextItem(item, LVNI_ALL | LVNI_SELECTED)) >= 0)
+    {
+        const auto message = m_logFile[m_logLines[item].line];
+        auto process = std::make_pair(message.processId, WStr(message.processName).str());
+        if (std::find(processes.begin(), processes.end(), process) == processes.end())
+        {
+            processes.push_back(std::move(process));
+        }
+    }
+    if (processes.empty())
+    {
+        return;
+    }
+
+    std::wstring question = L"Terminate the following process(es)? Unsaved data of these processes is lost.\n";
+    for (const auto& process : processes)
+    {
+        question += L"\n" + process.second + L"  (pid " + std::to_wstring(process.first) + L")";
+    }
+    if (DarkMessageBox::Show(*this, question.c_str(), L"Kill process", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES)
+    {
+        return;
+    }
+
+    std::wstring report;
+    for (const auto& process : processes)
+    {
+        DWORD error = 0;
+        const auto label = process.second + L"  (pid " + std::to_wstring(process.first) + L"): ";
+        switch (ProcessInfo::Terminate(process.first, process.second, &error))
+        {
+        case TerminateResult::Terminated:
+            break;
+        case TerminateResult::NotRunning:
+            report += L"\n" + label + L"not running anymore";
+            break;
+        case TerminateResult::NameMismatch:
+            report += L"\n" + label + L"the pid now belongs to another program, nothing was done";
+            break;
+        case TerminateResult::Refused:
+            report += L"\n" + label + L"this process cannot be killed from here";
+            break;
+        case TerminateResult::Failed:
+            report += L"\n" + label + L"failed, " + (error == ERROR_ACCESS_DENIED ? std::wstring(L"access denied (run DebugView++ as administrator)") : L"error " + std::to_wstring(error));
+            break;
+        }
+    }
+    if (!report.empty())
+    {
+        DarkMessageBox::Show(*this, (L"Not every process was terminated:\n" + report).c_str(), L"Kill process", MB_ICONWARNING | MB_OK);
+    }
 }
 
 void CLogView::OnViewProcessOnce(UINT /*uNotifyCode*/, int /*nID*/, CWindow /*wndCtl*/)

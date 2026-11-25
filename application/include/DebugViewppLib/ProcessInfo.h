@@ -35,6 +35,15 @@ struct ProcessProperties
     COLORREF color;
 };
 
+enum class TerminateResult
+{
+    Terminated,
+    NotRunning,   // no process with this pid anymore
+    NameMismatch, // the pid now belongs to another executable (pid reuse): nothing was done
+    Refused,      // pid 0, the System process or DebugView++ itself
+    Failed        // OpenProcess or TerminateProcess failed, see the error code
+};
+
 class ProcessInfo
 {
 public:
@@ -44,6 +53,10 @@ public:
     static std::wstring GetProcessName(HANDLE handle);
     static std::wstring GetStartTime(HANDLE handle);
     static std::wstring GetProcessNameByPid(DWORD processId);
+    // Forcibly ends the process (TerminateProcess, exit code 1). The pid is only trusted when the image name still equals
+    // expectedName, because the pid of a process that ended may have been given to another one. pError receives the
+    // Win32 error code when the result is Failed.
+    static TerminateResult Terminate(DWORD processId, const std::wstring& expectedName, DWORD* pError = nullptr);
     // returns an empty string when the commandline is not available (needs Windows 8.1 or later, and a process that is still running)
     static std::wstring GetProcessCommandLine(HANDLE handle);
 

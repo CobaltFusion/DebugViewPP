@@ -2484,6 +2484,32 @@ TEST(DebugViewPlusPlusTest, ProcessInfoGetUidIsStablePerPidAndName)
     EXPECT_EQ(info.GetProcessProperties(10, L"a.exe").uid, again);
 }
 
+TEST(DebugViewPlusPlusTest, ProcessInfoTerminateKillsOnlyTheExpectedProcess)
+{
+    std::wstring commandLine = L"ping.exe -n 60 127.0.0.1";
+    STARTUPINFOW startup = {sizeof(startup)};
+    PROCESS_INFORMATION pi = {};
+    ASSERT_TRUE(::CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &pi));
+    Win32::Handle process(pi.hProcess);
+    Win32::Handle thread(pi.hThread);
+
+    EXPECT_EQ(ProcessInfo::Terminate(0, L"ping.exe"), TerminateResult::Refused);
+    EXPECT_EQ(ProcessInfo::Terminate(::GetCurrentProcessId(), L"anything.exe"), TerminateResult::Refused);
+
+    // a reused pid: the name differs, the process must be left alone
+    EXPECT_EQ(ProcessInfo::Terminate(pi.dwProcessId, L"notepad.exe"), TerminateResult::NameMismatch);
+    EXPECT_EQ(::WaitForSingleObject(process.get(), 0), static_cast<DWORD>(WAIT_TIMEOUT));
+
+    EXPECT_EQ(ProcessInfo::Terminate(pi.dwProcessId, L"PING.EXE"), TerminateResult::Terminated);
+    EXPECT_EQ(::WaitForSingleObject(process.get(), 5000), static_cast<DWORD>(WAIT_OBJECT_0));
+    DWORD exitCode = 0;
+    ASSERT_TRUE(::GetExitCodeProcess(process.get(), &exitCode));
+    EXPECT_EQ(exitCode, 1u);
+
+    // already gone (our handle still holds the process object, so the pid can be opened but is signaled)
+    EXPECT_EQ(ProcessInfo::Terminate(pi.dwProcessId, L"ping.exe"), TerminateResult::NotRunning);
+}
+
 TEST(DebugViewPlusPlusTest, ProcessInfoGetUidScalesWithManyDistinctSources)
 {
     ProcessInfo info;

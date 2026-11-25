@@ -391,6 +391,7 @@ private:
     void OnViewProcessExclude(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnViewProcessTrack(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnViewProcessOnce(UINT uNotifyCode, int nID, CWindow wndCtl);
+    void OnViewProcessKill(UINT uNotifyCode, int nID, CWindow wndCtl);
     void AddMessageFilter(FilterType::type filterType, COLORREF bgColor = RGB(255, 255, 255), COLORREF fgColor = RGB(0, 0, 0));
     void OnViewFilterHighlight(UINT uNotifyCode, int nID, CWindow wndCtl);
     void OnViewFilterInclude(UINT uNotifyCode, int nID, CWindow wndCtl);

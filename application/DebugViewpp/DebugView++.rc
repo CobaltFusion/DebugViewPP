@@ -222,6 +222,8 @@ BEGIN
         MENUITEM "Track",                       ID_VIEW_PROCESS_TRACK
         MENUITEM "Once",                        ID_VIEW_PROCESS_ONCE
         MENUITEM SEPARATOR
+        MENUITEM "Kill process...",              ID_VIEW_PROCESS_KILL
+        MENUITEM SEPARATOR
         MENUITEM "Clear View\tCtrl+L",          ID_VIEW_CLEAR
         MENUITEM "Select &All\tCtrl+A",         ID_VIEW_SELECTALL
         MENUITEM "&Copy\tCtrl+C",               ID_VIEW_COPY
@@ -755,6 +757,7 @@ BEGIN
     ID_VIEW_FILTER_TRACK    "Add track filter\nTrack"
     ID_VIEW_FILTER_ONCE     "Add once filter\nOnce"
     ID_VIEW_FILTER_CLEAR    "Remove the include and exclude filters of this view\nClear filter"
+    ID_VIEW_PROCESS_KILL    "Terminate the process of the selected line(s)\nKill process"
 END
 
 STRINGTABLE

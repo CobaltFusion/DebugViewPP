@@ -1,5 +1,11 @@
 # DebugView++ — Release Notes
 
+## v1.31.9.27 — 2026-11-25
+
+### Processes
+
+- The context menu of a line (**Process** column) has a **Kill process...** entry that terminates the process of the selected line(s). It sits under **Once**, before **Clear View**.
+
 ## v1.31.9.25 — 2026-11-03
 
 ### New application icon

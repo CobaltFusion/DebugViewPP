@@ -143,6 +143,53 @@ std::wstring ProcessInfo::GetProcessNameByPid(DWORD processId)
     return L"";
 }
 
+TerminateResult ProcessInfo::Terminate(DWORD processId, const std::wstring& expectedName, DWORD* pError)
+{
+    if (pError != nullptr)
+    {
+        *pError = 0;
+    }
+    if (processId == 0 || processId == 4 || processId == ::GetCurrentProcessId())
+    {
+        return TerminateResult::Refused;
+    }
+
+    Win32::Handle hProcess(::OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, 0, processId));
+    if (!hProcess)
+    {
+        auto error = ::GetLastError();
+        if (error == ERROR_INVALID_PARAMETER) // what OpenProcess returns for a pid that does not exist
+        {
+            return TerminateResult::NotRunning;
+        }
+        if (pError != nullptr)
+        {
+            *pError = error;
+        }
+        return TerminateResult::Failed;
+    }
+
+    if (::WaitForSingleObject(hProcess.get(), 0) == WAIT_OBJECT_0) // ended, the pid is still held by our handle (or by someone else)
+    {
+        return TerminateResult::NotRunning;
+    }
+
+    if (_wcsicmp(GetProcessName(hProcess.get()).c_str(), expectedName.c_str()) != 0)
+    {
+        return TerminateResult::NameMismatch;
+    }
+
+    if (::TerminateProcess(hProcess.get(), 1) == 0)
+    {
+        if (pError != nullptr)
+        {
+            *pError = ::GetLastError();
+        }
+        return TerminateResult::Failed;
+    }
+    return TerminateResult::Terminated;
+}
+
 DWORD ProcessInfo::GetUid(DWORD processId, const std::wstring& processName)
 {
     auto key = std::make_pair(processId, processName);
