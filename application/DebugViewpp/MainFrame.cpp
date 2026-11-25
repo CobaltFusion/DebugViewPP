@@ -699,8 +699,15 @@ bool CMainFrame::OnUpdate()
         constexpr size_t kMaxPausedBuckets = 200;
         while (m_incomingMessages.size() > kMaxPausedBuckets)
             m_incomingMessages.pop_front();
-        if (!m_incomingMessages.empty())
-            m_GuiExecutorClient->CallAfter(100ms, [this] { OnUpdate(); });
+        // same single follow-up as below: every call made by the throttle of the sources would otherwise start one more endless chain
+        if (!m_incomingMessages.empty() && !m_updateContinuationPending)
+        {
+            m_updateContinuationPending = true;
+            m_GuiExecutorClient->CallAfter(100ms, [this] {
+                m_updateContinuationPending = false;
+                OnUpdate();
+            });
+        }
         return true;
     }
 
@@ -758,6 +765,9 @@ void CMainFrame::OnContextMenu(HWND hWnd, CPoint pt)
     {
         menuPopup.EnableMenuItem(ID_VIEW_FILTER, MF_BYCOMMAND | MF_GRAYED);
         menuPopup.EnableMenuItem(ID_VIEW_CLEAR, MF_BYCOMMAND | MF_GRAYED);
+    }
+    if (item < 0 || GetViewCount() <= 1) // see CloseView
+    {
         menuPopup.EnableMenuItem(ID_VIEW_CLOSE, MF_BYCOMMAND | MF_GRAYED);
     }
 
@@ -3081,7 +3091,8 @@ void CMainFrame::AddLogSource(const SourceInfo& info)
 void CMainFrame::CloseView(int i)
 {
     int views = GetViewCount();
-    if (i >= 0 && i < views)
+    // The last view stays: without it only the "+" tab is left, which has no view, and GetView() would dereference nothing.
+    if (views > 1 && i >= 0 && i < views)
     {
         // DeleteItem actually calls delete on the contained item
         GetTabCtrl().DeleteItem(i, false);

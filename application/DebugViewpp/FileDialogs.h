@@ -40,6 +40,14 @@ inline HWND& CloakedDialog()
     return hwnd;
 }
 
+// Set when the first dialog was cloaked: the later windows of the same call (overwrite confirmation, message boxes) are light system
+// windows and must not be cloaked, nor the file dialog again when it is activated back.
+inline bool& CloakSpent()
+{
+    static bool spent = false;
+    return spent;
+}
+
 inline void Uncloak()
 {
     if (CloakedDialog() != nullptr && ::IsWindow(CloakedDialog()))
@@ -115,7 +123,7 @@ inline void CALLBACK PollTimer(HWND, UINT, UINT_PTR id, DWORD time)
 inline LRESULT CALLBACK DialogCbtProc(int code, WPARAM wParam, LPARAM lParam)
 {
     // at the creation the window is not known to DWM yet: it is cloaked when it is activated, before its first frame
-    if (code == HCBT_ACTIVATE && CloakedDialog() == nullptr)
+    if (code == HCBT_ACTIVATE && CloakedDialog() == nullptr && !CloakSpent())
     {
         const auto hwnd = reinterpret_cast<HWND>(wParam);
         wchar_t className[16] = {};
@@ -126,6 +134,7 @@ inline LRESULT CALLBACK DialogCbtProc(int code, WPARAM wParam, LPARAM lParam)
             ::DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &on, sizeof(on));
             ::DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &on, sizeof(on));
             CloakedDialog() = hwnd;
+            CloakSpent() = true;
             ::SetTimer(nullptr, 0, 30, PollTimer);
         }
     }
@@ -138,6 +147,7 @@ public:
     ScopedDialogHook() :
         m_hook(ThemeManager::Get().IsDark() ? ::SetWindowsHookExW(WH_CBT, DialogCbtProc, nullptr, ::GetCurrentThreadId()) : nullptr)
     {
+        CloakSpent() = false; // one cloak per call, see CloakSpent
     }
     ~ScopedDialogHook()
     {

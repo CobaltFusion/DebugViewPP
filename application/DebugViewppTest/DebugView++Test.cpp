@@ -2449,10 +2449,14 @@ TEST(DebugViewPlusPlusTest, LogSourceAnyFileReaderNotFollowedShowsLastLineAndEnd
         EXPECT_FALSE(pReader->AtEnd());
         Lines lines;
         executor->Call([&] { lines = logsources.GetLines(); });
+        bool sawFirstLine = false;
         for (const auto& line : lines)
         {
+            sawFirstLine |= line.message == "first line";
             EXPECT_NE(line.message, "incomplete");
         }
+        // without it the test would also pass when the reader produced nothing at all
+        EXPECT_TRUE(sawFirstLine);
     }
     std::error_code ignored;
     fs::remove_all(dir, ignored);

@@ -24,9 +24,9 @@ scripts/validation_output/
 UpgradeLog.htm
 SaveLoadLogFile_unique_test_filename
 # Directories from master branch (root-level, not part of develop layout)
-DebugView++/
-Libraries/
-OutputForwarderVSIX/
+/DebugView++/
+/Libraries/
+/OutputForwarderVSIX/
 titan_crash_debugview_43mb.log
 # Local tooling and backup files
 .claude/

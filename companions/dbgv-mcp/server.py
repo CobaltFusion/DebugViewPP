@@ -241,6 +241,9 @@ def _iso(key: str) -> str:
 
 
 def _start_console(name: str, sessions: dict[str, dict], include, exclude, include_process, exclude_process) -> dict:
+    # the name becomes a file name under DATA/logs: no separator, no ".." (it comes from the MCP caller)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name):
+        raise ToolError(f"invalid session name {name!r}: use 1 to 40 letters, digits, '-' or '_'")
     DATA.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     segment = DATA / "logs" / f"{name}-{stamp}.dblog"

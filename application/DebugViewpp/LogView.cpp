@@ -978,7 +978,7 @@ LRESULT CLogView::OnItemChanged(NMHDR* pnmh)
 
 RECT CLogView::GetItemRect(int iItem, unsigned code) const
 {
-    RECT rect;
+    RECT rect = {}; // stays empty when there is no such item (-1 without focus, for example)
     CListViewCtrl::GetItemRect(iItem, &rect, code);
     return rect;
 }
@@ -2882,15 +2882,10 @@ bool CLogView::IsIncluded(std::string_view processName, std::string_view text)
 {
     using debugviewpp::IsIncluded;
 
-    // Pass 1: dialog filters (unchanged)
-    if (!IsIncluded(m_filter.processFilters, processName, m_matchColors) ||
-        !IsIncluded(m_filter.messageFilters, text, m_matchColors))
-        return false;
-
-    // Pass 2: quick filter AND semantics (visibility filter only)
+    // Quick filter first, AND semantics (visibility filter only): it keeps no state, whereas the dialog filters mark a Once filter as
+    // seen, which a line hidden by the quick filter must not do.
     if (!m_quickFilters.empty())
     {
-        MatchColors ignored;
         for (auto& f : m_quickFilters)
         {
             if (!f.enable)
@@ -2904,7 +2899,10 @@ bool CLogView::IsIncluded(std::string_view processName, std::string_view text)
                 return false;
         }
     }
-    return true;
+
+    // Dialog filters
+    return IsIncluded(m_filter.processFilters, processName, m_matchColors) &&
+           IsIncluded(m_filter.messageFilters, text, m_matchColors);
 }
 
 bool CLogView::MatchFilterType(FilterType::type type, const Message& msg) const
