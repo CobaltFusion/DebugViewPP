@@ -1,5 +1,17 @@
 # DebugView++ — Release Notes
 
+## v1.31.9.28 — 2026-11-25
+
+### Icon sets
+
+- **Fix**: importing a ZIP/7z archive no longer fails when a virus scanner or an indexer briefly holds the new folder open: the final rename is retried for about a second before giving up.
+
+## v1.31.9.27 — 2026-11-25
+
+### Processes
+
+- The context menu of a line (**Process** column) has a **Kill process...** entry that terminates the process of the selected line(s). It sits under **Once**, before **Clear View**.
+
 ## v1.31.9.25 — 2026-11-03
 
 ### New application icon

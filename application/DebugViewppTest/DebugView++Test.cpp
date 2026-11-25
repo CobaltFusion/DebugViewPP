@@ -3516,6 +3516,47 @@ TEST_F(ImporterFixture, Zip_FullSet_IsImportedInLocalRoot)
     EXPECT_TRUE(NoTempFolders(roots[0]));
 }
 
+TEST_F(ImporterFixture, Zip_RenameBlockedForAWhile_IsRetried)
+{
+    const auto zip = work.path / L"a.zip";
+    WriteArchive(zip, false, FullSet());
+    std::atomic<bool> stop{false};
+    std::atomic<bool> held{false};
+    std::wstring heldPath;
+    // Plays the virus scanner: opens the temporary folder without FILE_SHARE_DELETE (so the rename fails) and releases it after 300 ms.
+    std::thread blocker([&] {
+        HANDLE h = INVALID_HANDLE_VALUE;
+        while (!stop && h == INVALID_HANDLE_VALUE)
+        {
+            std::error_code ec;
+            for (fs::directory_iterator it(roots[0], ec), end; !ec && it != end && h == INVALID_HANDLE_VALUE; it.increment(ec))
+            {
+                h = ::CreateFileW(it->path().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+                if (h != INVALID_HANDLE_VALUE)
+                {
+                    heldPath = it->path().wstring();
+                }
+            }
+        }
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            held = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            ::CloseHandle(h);
+        }
+    });
+    const auto start = std::chrono::steady_clock::now();
+    const auto r = Import(zip);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    stop = true;
+    blocker.join();
+    EXPECT_TRUE(held);
+    ASSERT_TRUE(r.ok) << WideToUtf8(r.error);
+    EXPECT_TRUE(elapsed >= std::chrono::milliseconds(250)) << WideToUtf8(heldPath) << " elapsed ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(); // proves the rename really had to wait
+    EXPECT_TRUE(fs::is_regular_file(r.setDir / L"ID_FILE_OPEN.ico"));
+    EXPECT_TRUE(NoTempFolders(roots[0]));
+}
+
 TEST_F(ImporterFixture, SevenZip_PartialSet_ReportsMissing)
 {
     const auto z = work.path / L"a.7z";

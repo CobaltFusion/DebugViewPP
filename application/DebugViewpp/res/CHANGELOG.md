@@ -1,5 +1,17 @@
 # DebugView++ — Notes de version
 
+## v1.31.9.28 — 2026-11-25
+
+### Jeux d'icônes
+
+- **Correctif** : l'import d'une archive ZIP/7z n'échoue plus quand un antivirus ou un indexeur tient le dossier créé ouvert un instant : le renommage final est réessayé pendant environ une seconde avant d'abandonner.
+
+## v1.31.9.27 — 2026-11-25
+
+### Processus
+
+- Le menu contextuel d'une ligne (colonne **Process**) a une entrée **Kill process...** qui termine le processus de la ou des lignes sélectionnées. Elle est placée sous **Once**, avant **Clear View**.
+
 ## v1.31.9.25 — 2026-11-03
 
 ### Nouvelle icône de l'application

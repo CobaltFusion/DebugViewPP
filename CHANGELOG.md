@@ -1,5 +1,11 @@
 # DebugView++ — Notes de version
 
+## v1.31.9.28 — 2026-11-25
+
+### Jeux d'icônes
+
+- **Correctif** : l'import d'une archive ZIP/7z n'échoue plus quand un antivirus ou un indexeur tient le dossier créé ouvert un instant : le renommage final est réessayé pendant environ une seconde avant d'abandonner.
+
 ## v1.31.9.27 — 2026-11-25
 
 ### Processus

@@ -19,6 +19,7 @@
 #include <random>
 #include <optional>
 #include <set>
+#include <thread>
 
 namespace fusion {
 namespace debugviewpp {
@@ -379,8 +380,18 @@ ImportResult DoImport(const fs::path& archivePath, const ToolbarIconSet::Roots& 
         cleanup(); // the name was taken while the archive was being read
         return Fail(L"The icon set name is invalid or already exists.");
     }
-    ec.clear();
-    fs::rename(tempDir, setDir, ec);
+    // A virus scanner or an indexer that has just opened the new files makes the rename of the folder fail for a moment (sharing
+    // violation): try again for about a second before giving up. This runs on the worker thread of the import.
+    for (int attempt = 0; attempt < 20; ++attempt)
+    {
+        ec.clear();
+        fs::rename(tempDir, setDir, ec);
+        if (!ec || cancel)
+        {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
     if (ec)
     {
         cleanup();
