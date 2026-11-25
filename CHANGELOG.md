@@ -1,5 +1,25 @@
 # DebugView++ — Notes de version
 
+## v1.31.9.29 — 2026-11-25
+
+### Jeux d'icônes
+
+- Le jeu d'icônes **Flat Mono Duo** (dossiers `dark` et `light`) est livré avec l'application, dans le dossier `res` à côté de `Debugviewpp.exe`, dans l'archive ZIP et dans l'installateur, et il est actif tant que vous n'en avez pas choisi un autre. **Default (built-in)** reste disponible : ce choix est mémorisé. Si le dossier est absent (exécutable copié seul), l'application démarre avec les icônes intégrées.
+
+### Onglets et vues
+
+- **Correctif** : fermer la dernière vue ne plante plus l'application : la dernière vue ne peut pas être fermée et **Fermer** est grisé dans le menu de l'onglet.
+- **Correctif** : pendant une pause d'affichage, la file d'attente n'est plus relancée à chaque ligne reçue, ce qui occupait inutilement le fil de l'interface sous un fort débit.
+
+### Filtres
+
+- **Correctif** : un filtre **Once** n'est plus consommé par une ligne que le filtre rapide masque : la première ligne visible est bien affichée.
+- **Correctif** : le menu contextuel ouvert au clavier sur une liste vide s'ouvre à un endroit défini.
+
+### Thème sombre
+
+- **Correctif** : dans les boîtes **Ouvrir/Enregistrer**, seule la boîte elle-même est masquée pendant son ouverture : la confirmation d'écrasement n'est plus invisible pendant quelques secondes.
+
 ## v1.31.9.28 — 2026-11-25
 
 ### Jeux d'icônes

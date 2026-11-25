@@ -1,5 +1,25 @@
 # DebugView++ — Release Notes
 
+## v1.31.9.29 — 2026-11-25
+
+### Icon sets
+
+- The **Flat Mono Duo** icon set (`dark` and `light` folders) ships with the application, in the `res` folder next to `Debugviewpp.exe`, in the ZIP archive and in the installer, and it is the active set until you choose another one. **Default (built-in)** is still available: that choice is remembered. When the folder is missing (executable copied alone), the application starts with the built-in icons.
+
+### Tabs and views
+
+- **Fix**: closing the last view no longer crashes the application: the last view cannot be closed and **Close** is grayed in the tab menu.
+- **Fix**: while the display is paused, the queue is no longer rescheduled for every line received, which kept the interface thread busy under a high rate.
+
+### Filters
+
+- **Fix**: a **Once** filter is no longer used up by a line that the quick filter hides: the first visible line is shown.
+- **Fix**: the context menu opened with the keyboard on an empty list opens at a defined place.
+
+### Dark theme
+
+- **Fix**: in the **Open/Save** dialogs only the dialog itself is hidden while it opens: the overwrite confirmation is no longer invisible for a few seconds.
+
 ## v1.31.9.28 — 2026-11-25
 
 ### Icon sets
