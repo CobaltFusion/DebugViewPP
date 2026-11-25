@@ -26,6 +26,8 @@ VERSION_H = ROOT / "application" / "DebugViewpp" / "version.h"
 VERSION_WXI = ROOT / "application" / "DebugViewpp" / "version.wxi"
 VERSION_FILES = [VERSION_H, VERSION_WXI]
 
+# icon sets shipped next to the exe, as res/<set name>/...; the set named kShippedIconSet in MainFrame.cpp is the active one by default
+ICONSETS_DIR = ROOT / "application" / "DebugViewpp" / "res" / "iconsets"
 # the binaries that go in the zip: the original and the packed (UPX) form, see the post-build steps in the CMakeLists.txt
 BINARIES = ["Debugviewpp.exe", "Debugviewpp-small.exe", "DebugViewConsole.exe", "DebugViewConsole-small.exe"]
 # the ones that have the version in their version resource, this is checked so that an old build is not released
@@ -229,6 +231,8 @@ def create_zip(version):
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in BINARIES:
             archive.write(BIN_DIR / name, name)
+        for icon in sorted(ICONSETS_DIR.rglob("*.ico")):
+            archive.write(icon, "res/" + icon.relative_to(ICONSETS_DIR).as_posix())
     with zipfile.ZipFile(target) as archive:
         if archive.testzip() is not None:
             raise ReleaseError("the zip file is corrupt")

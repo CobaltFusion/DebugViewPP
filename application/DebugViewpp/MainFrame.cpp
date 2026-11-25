@@ -1287,11 +1287,24 @@ ToolbarIconSet::Roots CMainFrame::GetIconSetRoots() const
     return roots;
 }
 
+namespace {
+
+constexpr wchar_t kShippedIconSet[] = L"Flat Mono Duo"; // folder of the icon set copied next to the exe by the build and the installers
+
+} // namespace
+
 void CMainFrame::LoadIconSetSetting()
 {
+    // The icon set shipped next to the exe is used until the user chooses: no value = never chosen, an empty value = "Default (built-in)" chosen.
+    // When the shipped set is missing (exe copied alone) the start falls back to the built-in icons, see OnCreate.
+    m_requestedIconSet = kShippedIconSet;
     CRegKey reg;
-    if (reg.Open(HKEY_CURRENT_USER, RegistryPath, KEY_READ) == ERROR_SUCCESS)
-        m_requestedIconSet = Win32::RegGetStringValue(reg, L"IconSet", L"");
+    if (reg.Open(HKEY_CURRENT_USER, RegistryPath, KEY_READ) != ERROR_SUCCESS)
+        return;
+    wchar_t value[MAX_PATH] = {};
+    ULONG size = MAX_PATH;
+    if (reg.QueryStringValue(L"IconSet", value, &size) == ERROR_SUCCESS)
+        m_requestedIconSet = value;
 }
 
 void CMainFrame::SaveIconSetSetting()
@@ -1299,10 +1312,7 @@ void CMainFrame::SaveIconSetSetting()
     CRegKey reg;
     if (reg.Create(HKEY_CURRENT_USER, RegistryPath) != ERROR_SUCCESS)
         return;
-    if (m_requestedIconSet.empty())
-        reg.DeleteValue(L"IconSet");
-    else
-        reg.SetStringValue(L"IconSet", m_requestedIconSet.c_str());
+    reg.SetStringValue(L"IconSet", m_requestedIconSet.c_str()); // empty = "Default (built-in)" chosen, kept apart from "never chosen"
 }
 
 namespace {

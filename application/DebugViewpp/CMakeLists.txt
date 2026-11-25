@@ -76,6 +76,19 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/res/IDR_MAINFRAME.ico)
   install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/res/IDR_MAINFRAME.ico DESTINATION bin/res)
 endif()
 
+# Icon sets shipped with the application (res/iconsets/<set name>/{dark,light}/*.ico): copied into the res folder next to the exe.
+# The one named kShippedIconSet in MainFrame.cpp is the active one until the user chooses another.
+if(IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/res/iconsets)
+  add_custom_command(
+    TARGET Debugviewpp
+    POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/res/iconsets
+            $<TARGET_FILE_DIR:Debugviewpp>/res
+  )
+  install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/res/iconsets/ DESTINATION bin/res)
+endif()
+
 target_include_directories(Debugviewpp PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
 )

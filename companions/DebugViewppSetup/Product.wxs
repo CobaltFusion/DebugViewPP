@@ -17,7 +17,14 @@
 		<Directory Id="TARGETDIR" Name="SourceDir">
 			<Directory Id="DesktopFolder" SourceName="Desktop" />
 			<Directory Id="ProgramFiles64Folder">
-				<Directory Id="INSTALLFOLDER" Name="DebugView++" />
+				<Directory Id="INSTALLFOLDER" Name="DebugView++">
+					<Directory Id="ResDir" Name="res">
+						<Directory Id="FlatMonoDuoDir" Name="Flat Mono Duo">
+							<Directory Id="FlatMonoDuo_dark_Dir" Name="dark" />
+							<Directory Id="FlatMonoDuo_light_Dir" Name="light" />
+						</Directory>
+					</Directory>
+				</Directory>
 			</Directory>
 		</Directory>
 	</Fragment>
@@ -32,6 +39,42 @@
 					<Shortcut Id="DesktopDebugViewPP" Directory="DesktopFolder" Name="DebugView++" WorkingDirectory="INSTALLDIR" Icon="DebugViewPP.ico" IconIndex="0" Advertise="yes" />
 				</File>
 				<File Id="DebugViewPPConsole" Name="DebugViewConsole.exe" Source="$(var.SolutionDir)..\..\bin\DebugViewConsole.exe" />
+			</Component>
+			<Component Id="FlatMonoDuo_dark" Guid="{8D81BABD-F999-44C4-B897-AB3E25E98F0D}" Directory="FlatMonoDuo_dark_Dir">
+				<File Id="FlatMonoDuo_dark_ID_FILE_OPEN" Name="ID_FILE_OPEN.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_FILE_OPEN.ico" />
+				<File Id="FlatMonoDuo_dark_ID_FILE_SAVE_LOG" Name="ID_FILE_SAVE_LOG.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_FILE_SAVE_LOG.ico" />
+				<File Id="FlatMonoDuo_dark_ID_LOG_CLEAR" Name="ID_LOG_CLEAR.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_LOG_CLEAR.ico" />
+				<File Id="FlatMonoDuo_dark_ID_LOG_DISPLAY_PAUSE" Name="ID_LOG_DISPLAY_PAUSE.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_LOG_DISPLAY_PAUSE.ico" />
+				<File Id="FlatMonoDuo_dark_ID_LOG_PAUSE" Name="ID_LOG_PAUSE.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_LOG_PAUSE.ico" />
+				<File Id="FlatMonoDuo_dark_ID_OPTIONS_FONT" Name="ID_OPTIONS_FONT.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_OPTIONS_FONT.ico" />
+				<File Id="FlatMonoDuo_dark_ID_OPTIONS_LINKVIEWS" Name="ID_OPTIONS_LINKVIEWS.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_OPTIONS_LINKVIEWS.ico" />
+				<File Id="FlatMonoDuo_dark_ID_VIEW_BOOKMARK" Name="ID_VIEW_BOOKMARK.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_VIEW_BOOKMARK.ico" />
+				<File Id="FlatMonoDuo_dark_ID_VIEW_CLEAR_BOOKMARKS" Name="ID_VIEW_CLEAR_BOOKMARKS.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_VIEW_CLEAR_BOOKMARKS.ico" />
+				<File Id="FlatMonoDuo_dark_ID_VIEW_COPY" Name="ID_VIEW_COPY.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_VIEW_COPY.ico" />
+				<File Id="FlatMonoDuo_dark_ID_VIEW_FILTER" Name="ID_VIEW_FILTER.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_VIEW_FILTER.ico" />
+				<File Id="FlatMonoDuo_dark_ID_VIEW_NEXT_BOOKMARK" Name="ID_VIEW_NEXT_BOOKMARK.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_VIEW_NEXT_BOOKMARK.ico" />
+				<File Id="FlatMonoDuo_dark_ID_VIEW_PREVIOUS_BOOKMARK" Name="ID_VIEW_PREVIOUS_BOOKMARK.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_VIEW_PREVIOUS_BOOKMARK.ico" />
+				<File Id="FlatMonoDuo_dark_ID_VIEW_SCROLL" Name="ID_VIEW_SCROLL.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_VIEW_SCROLL.ico" />
+				<File Id="FlatMonoDuo_dark_ID_VIEW_TIME" Name="ID_VIEW_TIME.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_VIEW_TIME.ico" />
+				<File Id="FlatMonoDuo_dark_IDR_MAINFRAME" Name="IDR_MAINFRAME.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\IDR_MAINFRAME.ico" />
+			</Component>
+			<Component Id="FlatMonoDuo_light" Guid="{AC281256-705E-4D25-B4D5-67BDF2E714E7}" Directory="FlatMonoDuo_light_Dir">
+				<File Id="FlatMonoDuo_light_ID_FILE_OPEN" Name="ID_FILE_OPEN.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_FILE_OPEN.ico" />
+				<File Id="FlatMonoDuo_light_ID_FILE_SAVE_LOG" Name="ID_FILE_SAVE_LOG.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_FILE_SAVE_LOG.ico" />
+				<File Id="FlatMonoDuo_light_ID_LOG_CLEAR" Name="ID_LOG_CLEAR.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_LOG_CLEAR.ico" />
+				<File Id="FlatMonoDuo_light_ID_LOG_DISPLAY_PAUSE" Name="ID_LOG_DISPLAY_PAUSE.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_LOG_DISPLAY_PAUSE.ico" />
+				<File Id="FlatMonoDuo_light_ID_LOG_PAUSE" Name="ID_LOG_PAUSE.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_LOG_PAUSE.ico" />
+				<File Id="FlatMonoDuo_light_ID_OPTIONS_FONT" Name="ID_OPTIONS_FONT.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_OPTIONS_FONT.ico" />
+				<File Id="FlatMonoDuo_light_ID_OPTIONS_LINKVIEWS" Name="ID_OPTIONS_LINKVIEWS.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_OPTIONS_LINKVIEWS.ico" />
+				<File Id="FlatMonoDuo_light_ID_VIEW_BOOKMARK" Name="ID_VIEW_BOOKMARK.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_VIEW_BOOKMARK.ico" />
+				<File Id="FlatMonoDuo_light_ID_VIEW_CLEAR_BOOKMARKS" Name="ID_VIEW_CLEAR_BOOKMARKS.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_VIEW_CLEAR_BOOKMARKS.ico" />
+				<File Id="FlatMonoDuo_light_ID_VIEW_COPY" Name="ID_VIEW_COPY.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_VIEW_COPY.ico" />
+				<File Id="FlatMonoDuo_light_ID_VIEW_FILTER" Name="ID_VIEW_FILTER.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_VIEW_FILTER.ico" />
+				<File Id="FlatMonoDuo_light_ID_VIEW_NEXT_BOOKMARK" Name="ID_VIEW_NEXT_BOOKMARK.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_VIEW_NEXT_BOOKMARK.ico" />
+				<File Id="FlatMonoDuo_light_ID_VIEW_PREVIOUS_BOOKMARK" Name="ID_VIEW_PREVIOUS_BOOKMARK.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_VIEW_PREVIOUS_BOOKMARK.ico" />
+				<File Id="FlatMonoDuo_light_ID_VIEW_SCROLL" Name="ID_VIEW_SCROLL.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_VIEW_SCROLL.ico" />
+				<File Id="FlatMonoDuo_light_ID_VIEW_TIME" Name="ID_VIEW_TIME.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\ID_VIEW_TIME.ico" />
+				<File Id="FlatMonoDuo_light_IDR_MAINFRAME" Name="IDR_MAINFRAME.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\light\IDR_MAINFRAME.ico" />
 			</Component>
 		</ComponentGroup>
 	</Fragment>
