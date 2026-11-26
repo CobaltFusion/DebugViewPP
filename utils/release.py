@@ -14,6 +14,7 @@ import argparse
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import zipfile
@@ -141,7 +142,8 @@ def compile_clean(version):
 
     if BUILD_DIR.exists():
         log("removing " + str(BUILD_DIR))
-        shutil.rmtree(BUILD_DIR)
+        # the git objects that CMake fetches (googletest) are read-only, which makes rmtree fail with 'Access denied' on Windows
+        shutil.rmtree(BUILD_DIR, onerror=lambda func, path, _exc: (os.chmod(path, stat.S_IWRITE), func(path)))
 
     prepare_version(version)
     problems = []

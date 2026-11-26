@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-	<Product Id="*" Name="DebugView++" Language="1033" Version="1.9.22.0" Manufacturer="CobaltFusion" UpgradeCode="dcfff531-3299-4277-b341-d044d431fff6">
+	<!-- ProductVersion comes from the version of the application (written by the build and by utils/release.py) -->
+	<?include $(sys.SOURCEFILEDIR)..\..\application\DebugViewpp\version.wxi ?>
+	<Product Id="*" Name="DebugView++" Language="1033" Version="$(var.ProductVersion)" Manufacturer="CobaltFusion" UpgradeCode="dcfff531-3299-4277-b341-d044d431fff6">
 		<Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" />
 		<Property Id="DiskPrompt" Value="Cobalt Fusion DebugView++ Installation" />
 
 		<MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
-		<MediaTemplate />
+		<MediaTemplate EmbedCab="yes" />
 
 		<Feature Id="ProductFeature" Title="DebugViewppSetup" Level="1">
 			<ComponentGroupRef Id="ProductComponents" />
+			<ComponentGroupRef Id="IconSetComponents" />
 		</Feature>
 		<Icon Id="DebugViewPP.ico" SourceFile="$(var.SolutionDir)..\..\application\DebugViewpp\res\DebugView++.ico" />
 	</Product>
@@ -40,6 +43,9 @@
 				</File>
 				<File Id="DebugViewPPConsole" Name="DebugViewConsole.exe" Source="$(var.SolutionDir)..\..\bin\DebugViewConsole.exe" />
 			</Component>
+		</ComponentGroup>
+		<!-- own group: a component of a group that has a Directory attribute cannot set its own -->
+		<ComponentGroup Id="IconSetComponents">
 			<Component Id="FlatMonoDuo_dark" Guid="{8D81BABD-F999-44C4-B897-AB3E25E98F0D}" Directory="FlatMonoDuo_dark_Dir">
 				<File Id="FlatMonoDuo_dark_ID_FILE_OPEN" Name="ID_FILE_OPEN.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_FILE_OPEN.ico" />
 				<File Id="FlatMonoDuo_dark_ID_FILE_SAVE_LOG" Name="ID_FILE_SAVE_LOG.ico" Source="$(var.SolutionDir)..\..\application\DebugViewpp\res\iconsets\Flat Mono Duo\dark\ID_FILE_SAVE_LOG.ico" />
