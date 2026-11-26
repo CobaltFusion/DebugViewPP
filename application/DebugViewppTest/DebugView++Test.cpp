@@ -2963,10 +2963,16 @@ TEST(DarkThemeTest, Resolve_HighContrast_Wins_Auto)
 }
 
 // --- NativeProcessMode ---
-TEST(DarkThemeTest, NativeMode_ForceDark_AllowDark)
+TEST(DarkThemeTest, NativeMode_ForceDark_ForceDark)
 {
+    // a light Windows with the Dark theme forced: the popup menus follow the process mode
     ThemeEnvironment env{false, false};
-    EXPECT_TRUE(ResolveNativeProcessMode(ThemeOverride::ForceDark, env) == NativeProcessMode::AllowDark);
+    EXPECT_TRUE(ResolveNativeProcessMode(ThemeOverride::ForceDark, env) == NativeProcessMode::ForceDark);
+}
+TEST(DarkThemeTest, NativeMode_Auto_AllowDark)
+{
+    ThemeEnvironment env{false, true};
+    EXPECT_TRUE(ResolveNativeProcessMode(ThemeOverride::Auto, env) == NativeProcessMode::AllowDark);
 }
 TEST(DarkThemeTest, NativeMode_ForceLight_ForceLight)
 {
