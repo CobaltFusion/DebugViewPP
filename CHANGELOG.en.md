@@ -1,5 +1,15 @@
 # DebugView++ — Release Notes
 
+## v1.31.9.30 — 2026-11-26
+
+### Dark theme
+
+- **Fix**: when the **Dark** theme is forced in **Options > Theme** while Windows is in light mode, the drop-down menus of the menu bar and the context menus are dark instead of staying white. They followed the Windows "app mode" setting.
+
+### Installer
+
+- The `.msi` installation file is a single file (embedded cabinet, no `.cab` next to it) and carries the version number of the application.
+
 ## v1.31.9.29 — 2026-11-25
 
 ### Icon sets

@@ -1,5 +1,15 @@
 # DebugView++ — Notes de version
 
+## v1.31.9.30 — 2026-11-26
+
+### Thème sombre
+
+- **Correctif** : quand le thème **Dark** est forcé dans **Options > Theme** alors que Windows est en mode clair, les menus déroulants de la barre de menus et les menus contextuels s'affichent sombres au lieu de rester blancs. Ils suivaient le réglage « Mode d'application » de Windows.
+
+### Installateur
+
+- Le fichier d'installation `.msi` est un seul fichier (cabine intégrée, plus de `.cab` à côté) et porte le numéro de version de l'application.
+
 ## v1.31.9.29 — 2026-11-25
 
 ### Jeux d'icônes
