@@ -147,6 +147,8 @@ Known issues:
 
 [OutputDebugString on MSDN](<https://msdn.microsoft.com/en-us/library/windows/desktop/aa363362(v=vs.85).aspx>)
 
+[Convenient wrappers around OutputDebugString](doc/example_usage.md): plain C, C++ with {fmt} v7 or later, C++20 `std::format` and an old-style `ostream` wrapper.
+
 ## Screenshot
 
 ![DebugView++ Screenshot](art/syntax_high.png "DebugView++ Screenshot")
