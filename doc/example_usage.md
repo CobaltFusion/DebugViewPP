@@ -130,3 +130,89 @@ int main()
     return 0;
 }
 ```
+
+## A plain C wrapper around OutputDebugString
+
+All of the examples above are C++, but the same thing is easy in plain C with `vsnprintf`
+(C99, or MSVC 2015 and later).
+
+```
+#include <windows.h>
+#include <stdio.h>
+#include <stdarg.h>
+
+void DebugMessage(const char *format, ...)
+{
+    char text[1024];
+    char line[1200];
+    va_list args;
+
+    va_start(args, format);
+    vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+
+    snprintf(line, sizeof line, "[tid %lu] %s\n", (unsigned long)GetCurrentThreadId(), text);
+    OutputDebugStringA(line);
+}
+
+#ifndef NDEBUG
+#define DBG(...) DebugMessage(__VA_ARGS__)
+#else
+#define DBG(...) ((void)0)
+#endif
+
+int main(void)
+{
+    const int answer = 42;
+
+    DBG("Just a message preceded by the current thread-id");
+    DBG("The variable '%s' contains the value '%d'.", "answer", answer);
+    return 0;
+}
+```
+
+Notes:
+
+- `vsnprintf` and `snprintf` truncate a message that does not fit instead of overflowing the
+  buffer, and always terminate the string. `line` is slightly larger than `text` to leave room
+  for the thread id and the newline; check the return value of `vsnprintf` if a truncated
+  message must be detected.
+- `OutputDebugStringA` writes bytes: DebugView++ decodes valid UTF-8 and falls back to the ANSI
+  code page otherwise, so build non-ASCII messages as UTF-8 (in Visual Studio: `/utf-8`).
+- `OutputDebugString` still goes through the kernel when nothing is listening, so keep it out of
+  hot loops; the `DBG` macro above removes the calls from release builds.
+
+## A wide string wrapper around OutputDebugString
+
+For code that already works with `wchar_t` (UTF-16), the same wrapper with the `W` function.
+Unlike `snprintf`, `vswprintf` cannot truncate: it returns a negative value when the formatted
+message does not fit, so the call is skipped in that case.
+
+```
+#include <windows.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <wchar.h>
+
+void DebugMessageW(const wchar_t *format, ...)
+{
+    wchar_t text[1024];
+    wchar_t line[1200];
+    va_list args;
+    int length;
+
+    va_start(args, format);
+    length = vswprintf(text, sizeof text / sizeof text[0], format, args);
+    va_end(args);
+
+    if (length < 0) /* the message did not fit in text */
+        return;
+
+    swprintf(line, sizeof line / sizeof line[0], L"[tid %lu] %ls\n", (unsigned long)GetCurrentThreadId(), text);
+    OutputDebugStringW(line);
+}
+```
+
+Both versions print the thread id as a prefix, the same as the `{fmt}` and `std::format`
+examples above. Note that the wide message is inserted with `%ls` and not `%s`: `%ls` is the
+wide string conversion for both MSVC and C99, while `%s` means a narrow `char *` in C99.
